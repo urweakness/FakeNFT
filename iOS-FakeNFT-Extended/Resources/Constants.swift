@@ -8,10 +8,16 @@
 import SwiftUI
 
 enum Constants {
-	static let userDataKeychainService = "com.fakeNFT.auth"
+	static let accessSecret = "supersecret-access-key"
+	static let refreshSecret = "supersecret-refresh-key"
+	static func makeAPIKey(using key: String) -> String {
+		key.hasPrefix("Bearer ") ? key : "Bearer \(key)"
+	}
 	
-	static let currenciesStorageKey = "currenciesStorageKey"
-	static let profileStorageKey = "profileStorageKey"
+	static let apiKey = "X-API-Key"
+	static let apiNewKey = "X-API-NewKey"
+	
+	static let userDataKeychainService = "com.fakeNFT.auth"
 	
 	static let nftChangePayloadKey = "nftChangePayloadKey"
 	
@@ -33,11 +39,11 @@ enum Constants {
 	
 	static let maxRatingStars = 5
 	
-	static let imageCacheOnMemoryWarningOldestCountRemoval = 100
+	static let imageCacheOnMemoryWarningOldestCountRemoval = 10
 	static let imageCacheCountLimit = 300
-	static let imageCacheTotalCostLimit = 75 * 1024 * 1024 // 75 MB
+	static let imageCacheTotalCostLimit = 250 * 1024 * 1024 // 250 MB
 	
 	static let bgTaskRefreshInterval: TimeInterval = 15 * 60 // 15 mins
 	
-	static let splashPresentationDuration: Duration = .seconds(2)
+	static let splashPresentationDuration: Duration = .seconds(0.5)
 }

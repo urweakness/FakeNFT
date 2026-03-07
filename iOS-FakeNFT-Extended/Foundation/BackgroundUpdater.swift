@@ -7,65 +7,130 @@
 
 import Observation
 import Foundation
+import os
 
-@Observable
-@MainActor
-final class BackgroundUpdater {
-	private let appContainer: AppContainer
-	private let localStorage = StorageActor.shared
+enum BackgroundUpdateKey: Hashable {
+	case cart(Key)
+	case currencies(Key)
+	case profile
+	case favorites(Key)
+	case owned(Key)
 	
-	@ObservationIgnored private var isForceUpdating = false
-	@ObservationIgnored private var longPollingUpdateTask: Task<Void, Error>?
-	@ObservationIgnored private(set) var isUpdating = false
-	
-	@ObservationIgnored private var currentPath = [Page]()
-	@ObservationIgnored private var currentTab: Tab = .catalog
-	
-	init(appContainer: AppContainer) {
-		self.appContainer = appContainer
+	enum Key {
+		case removal, adding
 	}
 }
 
-// MARK: - BackgroundUpdater extensions
-// --- navigation update ---
-extension BackgroundUpdater {
-	func didUpdateTab(_ newTab: Tab) {
-		guard newTab != currentTab else { return }
-		currentTab = newTab
-		managePollingState()
-	}
-	func didUpdatePath(_ newPath: [Page]) {
-		guard newPath != currentPath else { return }
-		currentPath = newPath
-		managePollingState()
-	}
-}
+#warning("TODO: refactor polling states")
 
-// MARK: - Logic & Config
-private extension BackgroundUpdater {
-	func managePollingState() {
-		let config = currentConfig
-		
-		if config.interval == .paused {
-			if !longPollingUpdateTask.isNil {
-				stopLongPollingUpdates()
-			}
-		} else {
-			if longPollingUpdateTask.isNil {
-				startLongPollingUpdates()
-			}
+struct PollingState: Sendable {
+	var tab: Tab = .catalog
+	var path = [Page]()
+	var isUpdating = false
+	
+	var currentConfig: Config {
+		guard let lastPage = path.last else {
+			return .stopped
 		}
+		
+		#warning("TODO: add missing cases")
+		switch tab {
+		case .cart:
+			if case .main = lastPage {
+				return Config(
+					interval: .aggressive,
+					targets: [.cart]
+				)
+			}
+			
+			if case .cart(let page) = lastPage {
+				switch page {
+				case .paymentMethodChoose:
+					return Config(
+						interval: .normal,
+						targets: [.currencies]
+					)
+					
+				case .successPayment:
+					return .stopped
+					
+				@unknown default:
+					return .standard
+				}
+			}
+			
+		case .catalog:
+			if case .main = lastPage {
+				return .stopped
+			}
+			
+			if case .catalog(let page) = lastPage {
+				switch page {
+				case .catalogDetails:
+					return .nfts
+					
+				@unknown default:
+					return .standard
+				}
+			}
+		case .settings:
+			if case .main = lastPage {
+				return Config(
+					interval: .aggressive,
+					targets: [.profile]
+				)
+			}
+			
+			if case .profile(let page) = lastPage {
+				switch page {
+				case .editProfile:
+					return Config(
+						interval: .normal,
+						targets: [.profile]
+					)
+				
+				case .favoriteNFTs, .myNFTs:
+					return .nfts
+				
+				@unknown default:
+					return .standard
+				}
+			}
+			
+		case .statistics:
+			if case .main = lastPage {
+				return .stopped
+			}
+			
+			if case .statistics(let page) = lastPage {
+				switch page {
+				case .nftCollection:
+					return .nfts
+					
+				case .profile:
+					return .stopped
+					
+				@unknown default:
+					return .standard
+				}
+			}
+			
+		@unknown default:
+			return .standard
+		}
+		
+		return .standard
 	}
 	
-	struct UpdateTargets: OptionSet {
+	struct Target: OptionSet {
 		let rawValue: Int
-		static let profile    = UpdateTargets(rawValue: 1 << 0)
-		static let cart       = UpdateTargets(rawValue: 1 << 1)
-		static let currencies = UpdateTargets(rawValue: 1 << 2)
-		static let favourites = UpdateTargets(rawValue: 1 << 3)
-		static let purchased  = UpdateTargets(rawValue: 1 << 4)
+		static let profile    = Target(rawValue: 1 << 0)
+		static let cart       = Target(rawValue: 1 << 1)
+		static let currencies = Target(rawValue: 1 << 2)
+		static let favourites = Target(rawValue: 1 << 3)
+		static let purchased  = Target(rawValue: 1 << 4)
 		
-		static let all: UpdateTargets = [
+		static let all: Target = [
 			.profile,
 			.cart,
 			.currencies,
@@ -73,12 +138,18 @@ private extension BackgroundUpdater {
 			.purchased
 		]
 		
-		var requiresProfileRequest: Bool {
-			!self.intersection([.profile, .favourites, .purchased]).isEmpty
+		var description: String {
+			var desc: [String] = []
+			if contains(.profile) { desc.append("Profile") }
+			if contains(.cart) { desc.append("Cart") }
+			if contains(.currencies) { desc.append("Currencies") }
+			if contains(.favourites) { desc.append("Favourites") }
+			if contains(.purchased) { desc.append("Purchased") }
+			return desc.isEmpty ? "None" : desc.joined(separator: ", ")
 		}
 	}
 
-	enum PollingInterval {
+	enum Interval {
 		case aggressive // 3s
 		case normal     // 5s
 		case relaxed    // 10s
@@ -98,147 +169,103 @@ private extension BackgroundUpdater {
 		}
 	}
 
-	struct PollingConfig {
-		let interval: PollingInterval
-		let targets: UpdateTargets
+	struct Config {
+		let interval: Interval
+		let targets: Target
 		
-		static let stopped = PollingConfig(interval: .paused, targets: [])
-		static let standard = PollingConfig(interval: .normal, targets: .all)
-		static let nfts = PollingConfig(
+		static let stopped = Config(interval: .paused, targets: [])
+		static let standard = Config(interval: .normal, targets: .all)
+		static let nfts = Config(
 			interval: .aggressive,
 			targets: [.favourites, .purchased]
 		)
 	}
+}
+
+final class BackgroundUpdater: Sendable {
+	struct State: Sendable {
+		var isForceUpdating = false
+		var longPollingUpdateTask: Task<Void, Error>?
+		var config = PollingState()
+	}
 	
-	var currentConfig: PollingConfig {
-		guard let lastPage = currentPath.last else {
-			return .stopped
-		}
+	private let state = OSAllocatedUnfairLock(initialState: State())
+	nonisolated private let syncableContainer: SynchronizableDIProtocol
+	private let localStorage = L1Storage.shared
+	
+	init(syncableContainer: SynchronizableDIProtocol) {
+		self.syncableContainer = syncableContainer
+	}
+}
+
+// MARK: - BackgroundUpdater extensions
+// --- navigation update ---
+extension BackgroundUpdater {
+	func didUpdateTab(_ newTab: Tab) {
+		guard newTab != state.withLock(\.config.tab) else { return }
+		state.withLock { $0.config.tab = newTab }
+		managePollingState()
+	}
+	func didUpdatePath(_ newPath: [Page]) {
+		guard newPath != state.withLock(\.config.path) else { return }
+		state.withLock { $0.config.path = newPath }
+		managePollingState()
+	}
+}
+
+// MARK: - Logic & Config
+private extension BackgroundUpdater {
+	func managePollingState() {
+		stopLongPollingUpdates()
 		
-		switch currentTab {
-		case .cart:
-			if case .tabView = lastPage {
-				return PollingConfig(
-					interval: .aggressive,
-					targets: [.cart]
-				)
-			}
-			
-			if case .cart(let page) = lastPage {
-				switch page {
-				case .paymentMethodChoose:
-					return PollingConfig(
-						interval: .normal,
-						targets: [.currencies]
-					)
-					
-				case .successPayment:
-					return .stopped
-					
-				@unknown default:
-					return .standard
-				}
-			}
-			
-		case .catalog:
-			if case .tabView = lastPage {
-				return .stopped
-			}
-			
-			if case .catalog(let page) = lastPage {
-				switch page {
-				case .catalogDetails:
-					return PollingConfig.nfts
-					
-				@unknown default:
-					return .standard
-				}
-			}
-		case .profile:
-			if case .tabView = lastPage {
-				return PollingConfig(
-					interval: .aggressive,
-					targets: [.profile]
-				)
-			}
-			
-			if case .profile(let page) = lastPage {
-				switch page {
-				case .editProfile:
-					return PollingConfig(
-						interval: .normal,
-						targets: [.profile]
-					)
-				
-				case .favoriteNFTs, .myNFTs:
-					return PollingConfig.nfts
-				
-				@unknown default:
-					return .standard
-				}
-			}
-			
-		case .statistics:
-			if case .tabView = lastPage {
-				return .stopped
-			}
-			
-			if case .statistics(let page) = lastPage {
-				switch page {
-				case .nftCollection:
-					return PollingConfig.nfts
-					
-				case .profile:
-					return .stopped
-					
-				@unknown default:
-					return .standard
-				}
-			}
-			
-		@unknown default:
-			return .standard
+		if state.withLock(\.config.currentConfig).interval != .paused {
+			startLongPollingUpdates()
 		}
-		
-		return .standard
 	}
 }
 
 // --- methods
 extension BackgroundUpdater {
 	func startLongPollingUpdates() {
-		guard longPollingUpdateTask.isNil else { return }
+		stopLongPollingUpdates()
 		
-		longPollingUpdateTask = Task(priority: .utility) {
-			guard await isAuthed(), !Task.isCancelled else {
-				print("auth error, skipping...")
-				stopLongPollingUpdates()
-				return
+		state.withLock { state in
+			state.longPollingUpdateTask = Task.detached(priority: .utility) { @Sendable [weak self] in
+				guard !Task.isCancelled, let self else { return }
+				let isAuthed = isAuthed()
+				
+				guard isAuthed, !Task.isCancelled else {
+					print("auth error, skipping...")
+					stopLongPollingUpdates()
+					return
+				}
+				
+				print("\n\(#function) starting...")
+				try await runPolling()
 			}
-			
-			print("\n\(#function) starting...")
-			try await runPolling()
 		}
 	}
 	
 	func stopLongPollingUpdates() {
 		print("\n\(#function) stopping...")
-		longPollingUpdateTask?.cancel()
-		longPollingUpdateTask = nil
+		state.withLock { state in
+			state.longPollingUpdateTask?.cancel()
+			state.longPollingUpdateTask = nil
+		}
 	}
 	
 	func performForceUpdate() async {
-		guard !isForceUpdating else { return }
-		isForceUpdating = true
+		guard !state.withLock(\.isForceUpdating) else { return }
+		state.withLock { $0.isForceUpdating = true }
 		
 		stopLongPollingUpdates() // suspend
 		
 		defer {
-			isForceUpdating = false
+			state.withLock { $0.isForceUpdating = false }
 			startLongPollingUpdates()
 		}
 		
-		guard await isAuthed() else {
+		guard isAuthed() else {
 			print("auth error, skipping...")
 			return
 		}
@@ -253,20 +280,20 @@ extension BackgroundUpdater {
 
 // --- helpers ---
 private extension BackgroundUpdater {
-	func isAuthed() async -> Bool {
-		await localStorage.value(forKey: Constants.isAuthedKey) ?? false
+	nonisolated func isAuthed() -> Bool {
+		localStorage.value(forKey: Constants.isAuthedKey) ?? false
 	}
 	
-	func runPolling() async throws {
+	nonisolated func runPolling() async throws {
 		while !Task.isCancelled {
-			let config = currentConfig
+			let config = state.withLock(\.config.currentConfig)
 			
 			if config.interval == .paused {
 				break
 			}
 			
 			guard !Task.isCancelled else { break }
-			isUpdating = true
+			state.withLock { $0.config.isUpdating = true }
 			
 			do {
 				try await performUpdates(with: config.targets)
@@ -277,7 +304,7 @@ private extension BackgroundUpdater {
 				print("\n\(#function) long polling update error: \(error.localizedDescription)")
 			}
 			
-			isUpdating = false
+			state.withLock { $0.config.isUpdating = false }
 			guard !Task.isCancelled else { break }
 			try await Task
 				.sleep(
@@ -287,44 +314,61 @@ private extension BackgroundUpdater {
 		}
 	}
 	
-	func performUpdates(with targets: UpdateTargets = .all) async throws {
-		async let cartUpdate: Void = {
-			if targets.contains(.cart) {
-				try await appContainer.cartService.performUpdatesIfNeeded()
+	nonisolated func handleUpdateResultForTarget(
+		_ target: PollingState.Target,
+		checking targets: PollingState.Target,
+		operation: @escaping @Sendable () async throws -> Void
+	) async {
+		if targets.contains(target) {
+			do {
+				try await operation()
+			} catch is CancellationError {
+				print("\(target.description) update was cancelled")
+			} catch {
+				print("\(target.description) update failed with: \(error.localizedDescription)")
 			}
-		}()
+		}
+	}
+	
+	nonisolated func performUpdates(with targets: PollingState.Target = .all) async throws {
+		async let cartUpdate: Void = handleUpdateResultForTarget(
+			.cart,
+			checking: targets,
+			operation: syncableContainer.cartSyncer.synchronize
+		)
 		
-		async let currenciesUpdate: Void = {
-			if targets.contains(.currencies) {
-				try await appContainer.currenciesService.performUpdatesIfNeeded()
-			}
-		}()
+		async let currenciesUpdate: Void = handleUpdateResultForTarget(
+			.currencies,
+			checking: targets,
+			operation: syncableContainer.currenciesSyncer.synchronize
+		)
 		
-		async let profileUpdate: ProfileResponse? = {
-			if targets.requiresProfileRequest {
-				try await appContainer.profileService.performUpdatesIfNeeded()
-			} else {
-				nil
-			}
-		}()
-
-		let (_, _, loadedProfile) = try await (
+		async let profileUpdate: Void = handleUpdateResultForTarget(
+			.profile,
+			checking: targets,
+			operation: syncableContainer.profileSyncer.synchronize
+		)
+		
+		async let favouritesUpdate: Void = handleUpdateResultForTarget(
+			.favourites,
+			checking: targets,
+			operation: syncableContainer.favoritesSyncer.synchronize
+		)
+		
+		async let purchasedUpdate: Void = handleUpdateResultForTarget(
+			.purchased,
+			checking: targets,
+			operation: syncableContainer.purchasesSyncer.synchronize
+		)
+		
+		let _ = await (
+			favouritesUpdate,
+			purchasedUpdate,
 			cartUpdate,
 			currenciesUpdate,
 			profileUpdate
 		)
 		
-		if let loadedProfile {
-			if targets.contains(.favourites) {
-				await appContainer.nftService.favouritesService
-					.performUpdatesIfNeeded(with: loadedProfile.likes)
-			}
-			
-			if targets.contains(.purchased) {
-				await appContainer.purchasedNFTsService
-					.performUpdatesIfNeeded(with: loadedProfile.nfts)
-			}
-		}
 		print("\nBackgroundUpdater \(#function) done")
 	}
 }

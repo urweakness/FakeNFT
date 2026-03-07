@@ -11,15 +11,12 @@ import Observation
 @Observable
 final class StatisticsProfileViewModel {
 	let model: UserListItemResponse
-	private let api: ObservedNetworkClient
 	private let push: (Page) -> Void
 	
 	init(
-		api: ObservedNetworkClient,
 		model: UserListItemResponse,
 		push: @escaping (Page) -> Void
 	) {
-		self.api = api
 		self.model = model
 		self.push = push
 	}

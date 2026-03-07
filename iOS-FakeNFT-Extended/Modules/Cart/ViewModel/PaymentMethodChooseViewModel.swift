@@ -10,22 +10,19 @@ import SwiftUI
 @Observable
 @MainActor
 final class PaymentMethodChooseViewModel {
-	private let currenciesService: CurrenciesServiceProtocol
-	private let cartService: CartServiceProtocol
+	private let service: PaymentDIContainerProtocol
 	private let onComplete: () -> Void
 	
-	private(set) var currencies = [CurrencyContainer]()
-	private(set) var selectedCurrency: CurrencyContainer?
+	private(set) var currencies = [CurrencyResponse]()
+	private(set) var selectedCurrency: CurrencyResponse?
 	private(set) var paymentInProgress = false
 	var alertIsPresented = false
 	
 	init(
-		currenciesService: CurrenciesServiceProtocol,
-		cartService: CartServiceProtocol,
+		service: PaymentDIContainerProtocol,
 		onComplete: @escaping () -> Void,
 	) {
-		self.currenciesService = currenciesService
-		self.cartService = cartService
+		self.service = service
 		self.onComplete = onComplete
 	}
 }
@@ -45,45 +42,52 @@ extension PaymentMethodChooseViewModel {
 	}
 	
 	func loadPaymentMethods() async {
-		let newCurrencies = await currenciesService.get()
-		
-		guard newCurrencies != currencies else { return }
-		HapticPerfromer.shared.play(.impact(.light))
-		
-		currencies = newCurrencies
+		do {
+			let newCurrencies = try await service.getCurrencies()
+			
+			guard newCurrencies != currencies else { return }
+			HapticPerfromer.shared.play(.impact(.light))
+			
+			currencies = newCurrencies
+		} catch {
+			onError(error)
+		}
 	}
 	
-	func updatePaymentMethods(_ notification: Notification) {
+	func didUpdateCurrencies(_ notification: Notification) {
 		guard
-			let newCurrencies = notification.userInfo?[Notification.Name.currenciesDidUpdate] as? [CurrencyContainer],
-			newCurrencies != currencies
+			let newCurrencies = notification.userInfo?[BackgroundUpdateKey.currencies(.adding)] as? [CurrencyResponse],
+			let idsToRemove = notification.userInfo?[BackgroundUpdateKey.currencies(.removal)] as? [String]
 		else { return }
+		
+		currencies.removeAll(where: { idsToRemove.contains($0.id) })
+		currencies.append(contentsOf: newCurrencies)
 		
 		self.currencies = currencies
 	}
 	
 	func didTapBuyButton() {
-		Task(priority: .userInitiated) {
-			do {
-				HapticPerfromer.shared.play(.impact(.medium))
-				
-				paymentInProgress = true
-				guard let selectedCurrency else {
-					throw NSError(domain: "Currency is nil", code: 0, userInfo: nil)
-				}
-
-				try await cartService.pay(usingCurrencyID: selectedCurrency.id)
-				
-				HapticPerfromer.shared.play(.notification(.success))
-				
-				onComplete()
-			} catch {
-				onError(error)
-			}
-		}
+//		Task(priority: .userInitiated) {
+//			do {
+//				HapticPerfromer.shared.play(.impact(.medium))
+//				
+//				paymentInProgress = true
+//				guard let selectedCurrency else {
+//					throw NSError(domain: "Currency is nil", code: 0, userInfo: nil)
+//				}
+//
+//				try await cartService.pay(usingCurrencyID: selectedCurrency.id)
+//				
+//				HapticPerfromer.shared.play(.notification(.success))
+//				
+//				onComplete()
+//			} catch {
+//				onError(error)
+//			}
+//		}
 	}
 	
-	func setCurrency(_ currency: CurrencyContainer?) {
+	func setCurrency(_ currency: CurrencyResponse?) {
 		withAnimation(.easeInOut(duration: 0.25)) {
 			selectedCurrency = currency
 		}

@@ -21,9 +21,7 @@ final class MyNFTViewModel {
 	@ObservationIgnored private(set) var sortOption: ProfileSortActionsViewModifier.SortOption = .name
 	@ObservationIgnored private var loadingTask: Task<Void, Never>?
 	
-	@ObservationIgnored private let loadNFT: @Sendable (String) async throws -> NFTResponse
-	@ObservationIgnored private let loadPurchasedNFTs: @Sendable () async -> Set<String>
-	@ObservationIgnored private let favouritesService: NFTsIDsServiceProtocol
+	@ObservationIgnored private let service: NFTManagableDIProtocol
 	
 	@ObservationIgnored private(set) var items = [String : NFTModelContainer?]()
 	@ObservationIgnored private var sortedKeys = [String]()
@@ -31,14 +29,10 @@ final class MyNFTViewModel {
 	@ObservationIgnored private var searchText = ""
     
 	init(
-		favouritesService: NFTsIDsServiceProtocol,
-		loadNFT: @escaping @Sendable (String) async throws -> NFTResponse,
-		loadPurchasedNFTs: @escaping @Sendable () async -> Set<String>,
+		service: NFTManagableDIProtocol,
 		initialNFTsIDs: Set<String>
 	) {
-        self.favouritesService = favouritesService
-		self.loadNFT = loadNFT
-		self.loadPurchasedNFTs = loadPurchasedNFTs
+        self.service = service
 		
 		initialNFTsIDs.forEach {
 			items.updateValue(.none, forKey: $0)
@@ -82,41 +76,41 @@ private extension MyNFTViewModel {
 // --- handlers ---
 extension MyNFTViewModel {
 	func purchasedDidUpdate(_ notification: Notification) {
-		guard
-			let ids = notification.userInfo?[NFTsIDsKind.purchased.userDefaultsKey] as? [String]
-		else { return }
-		
-		performUpdate(newIDs: ids)
+//		guard
+//			let ids = notification.userInfo?[NFTsIDsKind.purchased.userDefaultsKey] as? [String]
+//		else { return }
+//		
+//		performUpdate(newIDs: ids)
 	}
 	
 	func didTapLikeButton(_ model: NFTModelContainer?) {
-		guard let model else { return }
-		
-		Task {
-			isLoading = true
-			defer { isLoading = false }
-			
-			do {
-				if await favouritesService.contains(model.id) {
-					try await favouritesService.remove(model.id)
-				} else {
-					try await favouritesService.add(model.id)
-				}
-				
-				items[model.id] = .init(
-					nft: model.nft,
-					isFavorite: !model.isFavorite,
-					isInCart: false
-				)
-				
-				_kickUIUpdate.toggle()
-			} catch is CancellationError {
-				return
-			} catch {
-                loadErrorMessage = .addToFavoriteError
-				loadErrorPresented = true
-			}
-		}
+//		guard let model else { return }
+//		
+//		Task {
+//			isLoading = true
+//			defer { isLoading = false }
+//			
+//			do {
+//				if await favouritesService.contains(model.id) {
+//					try await favouritesService.remove(model.id)
+//				} else {
+//					try await favouritesService.add(model.id)
+//				}
+//				
+//				items[model.id] = .init(
+//					nft: model.nft,
+//					isFavorite: !model.isFavorite,
+//					isInCart: false
+//				)
+//				
+//				_kickUIUpdate.toggle()
+//			} catch is CancellationError {
+//				return
+//			} catch {
+//                loadErrorMessage = .addToFavoriteError
+//				loadErrorPresented = true
+//			}
+//		}
 	}
 }
 
@@ -153,72 +147,72 @@ private extension MyNFTViewModel {
 // --- loaders ---
 extension MyNFTViewModel {
 	func loadPurchasedNFTs() async {
-		let ids = await loadPurchasedNFTs()
-		guard ids != Set(sortedKeys) else { return }
-		
-		performUpdate(newIDs: ids)
+//		let ids = await loadPurchasedNFTs()
+//		guard ids != Set(sortedKeys) else { return }
+//		
+//		performUpdate(newIDs: ids)
 	}
 	
 	func loadNilNFTsIfNeeded() {
-		let unloaded = items.filter(\.value.isNil).map(\.key)
-		
-		guard !unloaded.isEmpty else {
-			if !sortedKeys.isEmpty && !isLoaded {
-				applySort()
-				isLoaded = true
-			}
-			return
-		}
-		
-		let chunks = unloaded.chunked(into: 6)
-		
-		loadingTask?.cancel()
-		loadingTask = Task {
-			for chunk in chunks {
-				guard !Task.isCancelled else { return }
-				
-				let results = await withTaskGroup(
-					of: NFTResponse?.self,
-					returning: [NFTResponse].self
-				) { group in
-					
-					for id in chunk {
-						group.addTask { [weak self] in
-							guard !Task.isCancelled else { return nil }
-							return try? await self?.loadNFT(id)
-						}
-					}
-					
-					var collected = [NFTResponse]()
-					for await nft in group {
-						if let nft {
-							collected.append(nft)
-						}
-					}
-					
-					return collected
-				}
-				
-				for nft in results {
-					items[nft.id] = .init(
-						nft: nft,
-						isFavorite: await favouritesService.contains(nft.id),
-						isInCart: false
-					)
-				}
-			}
-			
-			guard !Task.isCancelled else { return }
-			
-			let failedCount = items.filter(\.value.isNil).count
-			if failedCount > 0 {
-				loadErrorPresented = true
-			} else {
-				applySort()
-			}
-			
-			isLoaded = true
-		}
+//		let unloaded = items.filter(\.value.isNil).map(\.key)
+//		
+//		guard !unloaded.isEmpty else {
+//			if !sortedKeys.isEmpty && !isLoaded {
+//				applySort()
+//				isLoaded = true
+//			}
+//			return
+//		}
+//		
+//		let chunks = unloaded.chunked(into: 6)
+//		
+//		loadingTask?.cancel()
+//		loadingTask = Task {
+//			for chunk in chunks {
+//				guard !Task.isCancelled else { return }
+//				
+//				let results = await withTaskGroup(
+//					of: NFTResponse?.self,
+//					returning: [NFTResponse].self
+//				) { group in
+//					
+//					for id in chunk {
+//						group.addTask { [weak self] in
+//							guard !Task.isCancelled else { return nil }
+//							return try? await self?.loadNFT(id)
+//						}
+//					}
+//					
+//					var collected = [NFTResponse]()
+//					for await nft in group {
+//						if let nft {
+//							collected.append(nft)
+//						}
+//					}
+//					
+//					return collected
+//				}
+//				
+//				for nft in results {
+//					items[nft.id] = .init(
+//						nft: nft,
+//						isFavorite: await favouritesService.contains(nft.id),
+//						isInCart: false
+//					)
+//				}
+//			}
+//			
+//			guard !Task.isCancelled else { return }
+//			
+//			let failedCount = items.filter(\.value.isNil).count
+//			if failedCount > 0 {
+//				loadErrorPresented = true
+//			} else {
+//				applySort()
+//			}
+//			
+//			isLoaded = true
+//		}
 	}
 }
 

@@ -17,8 +17,7 @@ private enum SellerNFTsLoadError: Error {
 final class SellerNFTsViewModel {
 	private let authorID: String
 	private let excludingNFTID: String
-	private let nftService: NFTServiceProtocol
-	private let loadAuthor: (String) async throws -> UserListItemResponse
+	private let service: NFTDetailDIContainerProtocol
 	@ObservationIgnored private let screenID = UUID()
 	
 	private let pollingInterval: Duration = .seconds(1)
@@ -35,14 +34,12 @@ final class SellerNFTsViewModel {
 		authorID: String,
 		authorCollection: [Dictionary<String, NFTModelContainer?>.Element],
 		excludingNFTID: String,
-		nftService: NFTServiceProtocol,
-		loadAuthor: @escaping (String) async throws -> UserListItemResponse,
+		service: NFTDetailDIContainerProtocol
 	) {
 		nfts = authorCollection
 		self.authorID = authorID
 		self.excludingNFTID = excludingNFTID
-		self.nftService = nftService
-		self.loadAuthor = loadAuthor
+		self.service = service
 	}
 }
 // MARK: - SellerNFTsViewModel Extensions
@@ -97,21 +94,21 @@ private extension SellerNFTsViewModel {
 		isCartChanged: Bool = false,
 	) {
 		guard let index = nfts.firstIndex(where: { $0.key == model.id }) else { return }
-		nfts[index].value = .init(
-			nft: model.nft,
-			isFavorite: isFavoriteChanged ? !model.isFavorite : model.isFavorite,
-			isInCart: isCartChanged ? !model.isInCart : model.isInCart
-		)
-		
-		withAnimation(Constants.defaultAnimation) {
-			modelUpdateTriggerID = .init()
-		}
-		
-		sendUpdateNotification(
-			nftID: model.id,
-			isCartChanged: isCartChanged,
-			isFavoriteChanged: isFavoriteChanged
-		)
+//		nfts[index].value = .init(
+//			nft: model.nft,
+//			isFavorite: isFavoriteChanged ? !model.isFavorite : model.isFavorite,
+//			isInCart: isCartChanged ? !model.isInCart : model.isInCart
+//		)
+//		
+//		withAnimation(Constants.defaultAnimation) {
+//			modelUpdateTriggerID = .init()
+//		}
+//		
+//		sendUpdateNotification(
+//			nftID: model.id,
+//			isCartChanged: isCartChanged,
+//			isFavoriteChanged: isFavoriteChanged
+//		)
 	}
 	
 	func sendUpdateNotification(
@@ -138,23 +135,23 @@ private extension SellerNFTsViewModel {
 	}
 	
 	func loadNFTs() async throws {
-		let unloadedIDs = nfts.filter(\.value.isNil).map(\.key)
+//		let unloadedIDs = nfts.filter(\.value.isNil).map(\.key)
 		
-		let favourites = await nftService.favouritesService.get()
-		let order = await nftService.orderService.get()
-		
-		for id in unloadedIDs {
-			let nft = try await nftService.loadNFT(id: id)
-			let isFavorite = favourites.contains(id)
-			let isInCart = order.contains(id)
-			
-			guard let index = nfts.firstIndex(where: { $0.key == id }) else { continue }
-			nfts[index].value = .init(
-				nft: nft,
-				isFavorite: isFavorite,
-				isInCart: isInCart
-			)
-		}
+//		let favourites = await nftService.favouritesService.get()
+//		let order = await nftService.orderService.get()
+//		
+//		for id in unloadedIDs {
+//			let nft = try await nftService.loadNFT(id: id)
+//			let isFavorite = favourites.contains(id)
+//			let isInCart = order.contains(id)
+//			
+//			guard let index = nfts.firstIndex(where: { $0.key == id }) else { continue }
+//			nfts[index].value = .init(
+//				nft: nft,
+//				isFavorite: isFavorite,
+//				isInCart: isInCart
+//			)
+//		}
 	}
 }
 

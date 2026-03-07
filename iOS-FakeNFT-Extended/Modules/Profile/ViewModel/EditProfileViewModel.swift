@@ -27,20 +27,20 @@ final class EditProfileViewModel {
     var editProfileTitle: LocalizedStringResource = .editProfileTitle
     
 	private(set) var keyboardHeight: CGFloat = 0
-	private var originalProfile: ProfilePayload
+	private var originalProfile: ProfileResponse
     
-	@ObservationIgnored private let profileService: ProfileServiceProtocol
+	@ObservationIgnored private let service: ProfileDIContainerProtocol
 
     init(
-		profile: ProfilePayload,
-        profileService: ProfileServiceProtocol
+		profile: ProfileResponse,
+		service: ProfileDIContainerProtocol
     ) {
-        self.profileService = profileService
+        self.service = service
         
-        self.name = profile.name ?? ""
-		self.about = profile.description ?? ""
-		self.website = profile.website ?? ""
-		self.avatarURL = profile.avatar ?? ""
+        self.name = profile.name
+		self.about = profile.description
+		self.website = profile.websiteURLString
+		self.avatarURL = profile.avatarURLString
         self.originalProfile = profile
     }
 }
@@ -72,10 +72,10 @@ extension EditProfileViewModel {
 // --- saves ---
 extension EditProfileViewModel {
 	private var hasUnsavedChanges: Bool {
-		name != originalProfile.name ?? "" ||
-		about != originalProfile.description ?? "" ||
-		website != originalProfile.website ?? "" ||
-		avatarURL != originalProfile.avatar ?? ""
+		name != originalProfile.name ||
+		about != originalProfile.description ||
+		website != originalProfile.websiteURLString ||
+		avatarURL != originalProfile.avatarURLString
 	}
 	
 	var canSave: Bool {
@@ -87,31 +87,31 @@ extension EditProfileViewModel {
 	}
 	
 	func saveTapped() async throws {
-		let payload = ProfileContainerModel(
-			name: name,
-			avatarURLString: avatarURL,
-			websiteURLString: website,
-			description: about
-		)
-		
-		loadingState = .fetching
-		
-		do {
-			defer { loadingState = .idle }
-			try await profileService.update(with: payload)
-			
-			originalProfile = .init(
-				name: name,
-				description: about,
-				avatar: avatarURL,
-				website: website
-			)
-		} catch {
-			guard !error.isCancellation else { return }
-			isSaveErrorPresented = true
-			saveErrorMessage = "Не удалось сохранить данные"
-			throw error
-		}
+//		let payload = ProfileContainerModel(
+//			name: name,
+//			avatarURLString: avatarURL,
+//			websiteURLString: website,
+//			description: about
+//		)
+//		
+//		loadingState = .fetching
+//		
+//		do {
+//			defer { loadingState = .idle }
+//			try await profileService.update(with: payload)
+//			
+//			originalProfile = .init(
+//				name: name,
+//				description: about,
+//				avatar: avatarURL,
+//				website: website
+//			)
+//		} catch {
+//			guard !error.isCancellation else { return }
+//			isSaveErrorPresented = true
+//			saveErrorMessage = "Не удалось сохранить данные"
+//			throw error
+//		}
 	}
 	
 	func savePhotoURLString() {

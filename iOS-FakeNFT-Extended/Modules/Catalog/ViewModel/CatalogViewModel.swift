@@ -12,28 +12,23 @@ import Observation
 final class CatalogViewModel {
     typealias SortOption = CatalogSortActionsViewModifier.SortOption
     
-    var visibleCollections: [NFTCollectionItemResponse] {
-		collections
-			.sorted(by: collectionsSortComparator)
-			.filter {
-				$0.name.lowercased().contains(searchText.lowercased()) || searchText.isEmpty
-			}
-    }
+	private(set) var filteredKeys = [String]()
+	private var sortedKeys = [String]()
+	private(set) var items = [String: CatalogCollectionItemResponse?]()
+
 	var errorIsPresented = false
     
-    private var collections: [NFTCollectionItemResponse] = []
-    
-    private let api: ObservedNetworkClient
+	private let service: CatalogDIContainerProtocol
     private let push: (Page) -> Void
     
     private var currentSortOption: SortOption = .name
 	private var searchText = ""
     
     init(
-        api: ObservedNetworkClient,
+		service: CatalogDIContainerProtocol,
         push: @escaping (Page) -> Void
     ) {
-        self.api = api
+		self.service = service
         self.push = push
     }
 }
@@ -49,13 +44,43 @@ extension CatalogViewModel {
 		searchText = text
 	}
 	
-	func didSelectItem(_ item: NFTCollectionItemResponse) {
+	func didSelectItem(_ item: CatalogCollectionItemResponse?) {
+		guard let item else { return }
 		push(.catalog(.catalogDetails(catalog: item)))
 	}
 	
 	func loadCollections() async {
 		do {
-			collections = try await api.getCollections()
+			#warning("TODO: parametrize")
+			let payload = RequestPayload(
+				pagination: .init(page: 0, size: 10),
+				sortingQueryValue: CatalogCollectionItemResponse.SortingKeys.nameAsc.rawValue
+			)
+			
+			let collectionsIDs = try await service.provider.getCollectionsIDs(payload: payload).itemsIDs
+			
+			sortedKeys = collectionsIDs
+			filteredKeys = collectionsIDs
+			
+			collectionsIDs.forEach {
+				items.updateValue(.none, forKey: $0)
+			}
+			
+			let collections = await loadCollections(by: collectionsIDs)
+			
+			collections.forEach {
+				items.updateValue($0, forKey: $0.id)
+			}
+			
+			sortedKeys = collections
+				.sorted(by: collectionsSortComparator)
+				.map(\.id)
+			
+			filteredKeys = collections
+				.filter {
+					$0.name.lowercased().contains(searchText.lowercased()) || searchText.isEmpty
+				}
+				.map(\.id)
 		} catch is CancellationError {
 			return
 		} catch {
@@ -68,14 +93,45 @@ extension CatalogViewModel {
 // ---- helpers ---
 private extension CatalogViewModel {
 	func collectionsSortComparator(
-		_ first: NFTCollectionItemResponse,
-		_ second: NFTCollectionItemResponse
+		_ first: CatalogCollectionItemResponse,
+		_ second: CatalogCollectionItemResponse
 	) -> Bool {
 		switch currentSortOption {
 		case .name:
 			first.name.localizedStandardCompare(second.name) == .orderedAscending
 		case .nftCount:
 			Set(first.nftsIDs).count > Set(second.nftsIDs).count
+		}
+	}
+	
+	func loadCollection(by id: String) async -> CatalogCollectionItemResponse? {
+		try? await service.provider.getCollection(by: id)
+	}
+	
+	func loadCollections(by ids: [String]) async -> [CatalogCollectionItemResponse] {
+		await withTaskGroup(
+			of: CatalogCollectionItemResponse?.self,
+			returning: [CatalogCollectionItemResponse].self
+		) { group in
+			guard !Task.isCancelled else { return [] }
+			
+			for id in ids {
+				guard !Task.isCancelled else { return [] }
+				
+				group.addTask(priority: .utility) { [weak self] in
+					guard !Task.isCancelled else { return nil }
+					return await self?.loadCollection(by: id)
+				}
+			}
+			
+			var result = [CatalogCollectionItemResponse]()
+			for await value in group {
+				if let value {
+					result.append(value)
+				}
+			}
+			
+			return result
 		}
 	}
 }

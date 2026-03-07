@@ -19,11 +19,11 @@ final class FavoriteNFTViewModel {
     var removeFavoriteErrorMessage: LocalizedStringResource = .removeFavoriteErrorMessage
     var favouritedNFTs: LocalizedStringResource = .favouritedNFTs
     
-	@ObservationIgnored private let service: NFTServiceProtocol
+	@ObservationIgnored private let service: NFTManagableDIProtocol
 	@ObservationIgnored private var loadingTask: Task<Void, Never>?
 	@ObservationIgnored private var searchText = ""
     
-	init(service: NFTServiceProtocol, initialNFTsIDs: Set<String>) {
+	init(service: NFTManagableDIProtocol, initialNFTsIDs: Set<String>) {
 		self.service = service
 		
 		initialNFTsIDs.forEach {
@@ -68,49 +68,49 @@ private extension FavoriteNFTViewModel {
 // --- helpers ---
 extension FavoriteNFTViewModel {
 	func favouritesDidUpdate(_ notification: Notification) {
-		guard
-			let _ids = notification.userInfo?[NFTsIDsKind.favorites.userDefaultsKey] as? [String]
-		else { return }
-		
-		let ids = Set(_ids)
-		let oldIDs = Set(items.keys)
-		
-		guard ids != oldIDs else { return }
-		
-		let newIDs = ids.subtracting(oldIDs)
-		let idsToRemove = oldIDs.subtracting(ids)
-		
-		if !idsToRemove.isEmpty {
-			idsToRemove.forEach { items.removeValue(forKey: $0) }
-			sortedKeys.removeAll(where: { idsToRemove.contains($0) })
-		}
-		
-		if !newIDs.isEmpty {
-			items.reserveCapacity(items.count + newIDs.count)
-			newIDs.forEach {
-				items.updateValue(.none, forKey: $0)
-				sortedKeys.append($0)
-			}
-			
-			sortedKeys.sort { $0.localizedStandardCompare($1) == .orderedAscending }
-		}
-		
-		loadNilNFTsIfNeeded()
+//		guard
+//			let _ids = notification.userInfo?[NFTsIDsKind.favorites.userDefaultsKey] as? [String]
+//		else { return }
+//		
+//		let ids = Set(_ids)
+//		let oldIDs = Set(items.keys)
+//		
+//		guard ids != oldIDs else { return }
+//		
+//		let newIDs = ids.subtracting(oldIDs)
+//		let idsToRemove = oldIDs.subtracting(ids)
+//		
+//		if !idsToRemove.isEmpty {
+//			idsToRemove.forEach { items.removeValue(forKey: $0) }
+//			sortedKeys.removeAll(where: { idsToRemove.contains($0) })
+//		}
+//		
+//		if !newIDs.isEmpty {
+//			items.reserveCapacity(items.count + newIDs.count)
+//			newIDs.forEach {
+//				items.updateValue(.none, forKey: $0)
+//				sortedKeys.append($0)
+//			}
+//			
+//			sortedKeys.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+//		}
+//		
+//		loadNilNFTsIfNeeded()
 	}
 	
 	func removeFromFavorites(id: String) async {
-		isLoading = true
-		defer { isLoading = false }
-		do {
-			try await service.removeFromFavourites(nftID: id)
-			filteredKeys.removeAll { $0 == id }
-			sortedKeys.removeAll { $0 == id }
-			items.removeValue(forKey: id)
-		} catch is CancellationError {
-			return
-		} catch {
-			loadErrorPresented = true
-		}
+//		isLoading = true
+//		defer { isLoading = false }
+//		do {
+//			try await service.removeFromFavourites(nftID: id)
+//			filteredKeys.removeAll { $0 == id }
+//			sortedKeys.removeAll { $0 == id }
+//			items.removeValue(forKey: id)
+//		} catch is CancellationError {
+//			return
+//		} catch {
+//			loadErrorPresented = true
+//		}
 	}
 	
 	func onDebounce(_ text: String) {
@@ -130,63 +130,63 @@ extension FavoriteNFTViewModel {
 // --- loaders ---
 extension FavoriteNFTViewModel {
 	func loadFavorites() async {
-		let ids = await service.favouritesService.get().sorted {
-			$0.localizedStandardCompare($1) == .orderedAscending
-		}
-		
-		guard Set(ids) != Set(sortedKeys) else { return }
-		sortedKeys = ids
-		ids.forEach { items.updateValue(.none, forKey: $0) }
-		
-		loadNilNFTsIfNeeded()
+//		let ids = await service.favouritesService.get().sorted {
+//			$0.localizedStandardCompare($1) == .orderedAscending
+//		}
+//		
+//		guard Set(ids) != Set(sortedKeys) else { return }
+//		sortedKeys = ids
+//		ids.forEach { items.updateValue(.none, forKey: $0) }
+//		
+//		loadNilNFTsIfNeeded()
 	}
 	
 	func loadNilNFTsIfNeeded(isInitial: Bool = false) {
-		let unloaded = items.filter(\.value.isNil).map(\.key)
-		guard !unloaded.isEmpty else { return }
-		
-		let chunks = unloaded.chunked(into: 6)
-		
-		loadingTask?.cancel()
-		loadingTask = Task {
-			for chunk in chunks {
-				guard !Task.isCancelled else { return }
-				
-				let results = await withTaskGroup(
-					of: NFTResponse?.self,
-					returning: [NFTResponse].self
-				) { group in
-					
-					for id in chunk {
-						group.addTask { [weak self] in
-							guard !Task.isCancelled else { return nil }
-							return try? await self?.service.loadNFT(id: id)
-						}
-					}
-					
-					var collected = [NFTResponse]()
-					for await nft in group {
-						if let nft {
-							collected.append(nft)
-						}
-					}
-					
-					return collected
-				}
-				
-				results.forEach { items[$0.id] = $0 }
-			}
-			
-			guard !Task.isCancelled else { return }
-			
-			let failedCount = items.filter(\.value.isNil).count
-			if failedCount > 0 {
-				loadErrorPresented = true
-			} else {
-				if !isInitial {
-					applySort()
-				}
-			}
-		}
+//		let unloaded = items.filter(\.value.isNil).map(\.key)
+//		guard !unloaded.isEmpty else { return }
+//		
+//		let chunks = unloaded.chunked(into: 6)
+//		
+//		loadingTask?.cancel()
+//		loadingTask = Task {
+//			for chunk in chunks {
+//				guard !Task.isCancelled else { return }
+//				
+//				let results = await withTaskGroup(
+//					of: NFTResponse?.self,
+//					returning: [NFTResponse].self
+//				) { group in
+//					
+//					for id in chunk {
+//						group.addTask { [weak self] in
+//							guard !Task.isCancelled else { return nil }
+//							return try? await self?.service.loadNFT(id: id)
+//						}
+//					}
+//					
+//					var collected = [NFTResponse]()
+//					for await nft in group {
+//						if let nft {
+//							collected.append(nft)
+//						}
+//					}
+//					
+//					return collected
+//				}
+//				
+//				results.forEach { items[$0.id] = $0 }
+//			}
+//			
+//			guard !Task.isCancelled else { return }
+//			
+//			let failedCount = items.filter(\.value.isNil).count
+//			if failedCount > 0 {
+//				loadErrorPresented = true
+//			} else {
+//				if !isInitial {
+//					applySort()
+//				}
+//			}
+//		}
 	}
 }

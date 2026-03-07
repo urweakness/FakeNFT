@@ -7,17 +7,112 @@
 
 import SwiftUI
 
+import os
+
+struct FilterableSortableList<T: RequestParsable, SortOption: Sendable>: Sendable where T.ID == String {
+	struct State: Sendable {
+		var list: [String : T]
+		var visibleKeys: [String]
+		var searchText: String
+		var sortOption: SortOption
+		
+		init(
+			list: [String : T] = [:],
+			visibleKeys: [String] = [],
+			searchText: String = "",
+			sortOption: SortOption
+		) {
+			self.list = list
+			self.visibleKeys = visibleKeys
+			self.searchText = searchText
+			self.sortOption = sortOption
+		}
+	}
+	
+	typealias ItemElement = Dictionary<String, T>.Element
+	
+	private(set) var state: OSAllocatedUnfairLock<State>
+	private let sortComparator: @Sendable (ItemElement, ItemElement, SortOption) -> Bool
+	private let filterPredicate: @Sendable (ItemElement, String) -> Bool
+	
+	init(
+		state: OSAllocatedUnfairLock<State>,
+		sortComparator: @Sendable @escaping (ItemElement, ItemElement, SortOption) -> Bool = { _, _, _ in false },
+		filterPredicate: @Sendable @escaping (ItemElement, String) -> Bool = { _, _ in false }
+	) {
+		self.state = state
+		self.sortComparator = sortComparator
+		self.filterPredicate = filterPredicate
+	}
+	
+	@MainActor
+	func performBatchUpdates(with newItems: [T]) {
+		let newData: [String : T] = newItems.reduce(into: [:]) { $0[$1.id] = $1 }
+		
+		let SC = sortComparator
+		let FP = filterPredicate
+		state.withLock { state in
+			state.list.merge(newData, uniquingKeysWith: { $1 })
+			
+			state.visibleKeys = state
+				.list
+				.sorted { SC($0, $1, state.sortOption) }
+				.filter { FP($0, state.searchText) }
+				.map(\.key)
+		}
+	}
+	
+	private func sortItems() {
+		let SC = sortComparator
+		
+		state.withLock { state in
+			state.visibleKeys = state
+				.list
+				.sorted { SC($0, $1, state.sortOption) }
+				.map(\.key)
+		}
+	}
+	
+	private func filterItems() {
+		let FP = filterPredicate
+		
+		state.withLock { state in
+			state.visibleKeys = state
+				.list
+				.filter { FP($0, state.searchText) }
+				.map(\.key)
+		}
+	}
+	
+	mutating func clearList() {
+		state.withLock {
+			$0.list.removeAll()
+			$0.visibleKeys.removeAll()
+		}
+	}
+	
+	func onFilterChanged(_ newValue: String) {
+		state.withLock { $0.searchText = newValue }
+		filterItems()
+	}
+	
+	func onSortChanged(_ newValue: SortOption) {
+		state.withLock { $0.sortOption = newValue }
+		sortItems()
+	}
+}
+
 @MainActor
 @Observable
 final class StatisticsViewModel {
 	typealias SortOption = StatisticsSortActionsViewModifier.SortOption
 	
+	private(set) var data: FilterableSortableList<UserListItemResponse, SortOption>
 	private let imageLoader = ImageLoadingWithCacheService.shared
-	private let api: ObservedNetworkClient
+	private let service: StatisticsDIContainerProtocol
 	private let push: (Page) -> Void
 	
-	private var users = [UserListItemResponse]()
-	
+	private(set) var isLoading = false
 	private(set) var isRefreshing = false
 	private var currentPage = 0
 	var dataLoadingErrorIsPresented = false
@@ -26,57 +121,127 @@ final class StatisticsViewModel {
 	var currenctSortOption: SortOption = .name
 	
 	init(
-		api: ObservedNetworkClient,
+		service: StatisticsDIContainerProtocol,
 		push: @escaping (Page) -> Void
 	) {
-		self.api = api
+		self.service = service
 		self.push = push
+		self.data = .init(state: .init(initialState: .init(sortOption: .name)))
+		self.data = .init(
+			state: .init(initialState: .init(sortOption: currenctSortOption)),
+			sortComparator: usersSortComparator,
+			filterPredicate: filterApplier
+		)
 	}
 }
 
 // MARK: - StatisticsViewModel Extensions
 // --- internal helpers ---
 extension StatisticsViewModel {
-	var visibleUsers: [UserListItemResponse] {
-		users
-			.filter(filterApplier)
-	}
-	
-	@inline(__always)
-	var loadingState: LoadingState {
-		isRefreshing ? .idle : api.loadingState
-	}
-	
-	func didTapUserCell(for user: UserListItemResponse) {
+	func didTapUserCell(for user: UserListItemResponse?) {
+		guard let user else { return }
+		
 		HapticPerfromer.shared.play(.impact(.soft))
 		push(.statistics(.profile(profile: user)))
 	}
 	
 	func onDebounce(_ searchText: String) {
 		self.searchText = searchText
+		
+		data.onFilterChanged(searchText)
 	}
 	
-	@Sendable
-	func loadNextUsersPage(onAppear: Bool = false) async {
-		guard (onAppear && currentPage == 0) || !onAppear else { return }
-		do {
-			let newUsers = try await api
-				.getUsers(page: currentPage, sortOption: currenctSortOption)
-				.sorted(by: usersSortComparator)
-				.filter(filterApplier)
+	nonisolated
+	private func loadNewUsers(using ids: [String]) async -> [UserListItemResponse] {
+		var results = [UserListItemResponse]()
+		let chunks = ids.chunked(into: 10)
+		guard !Task.isCancelled else { return [] }
+		
+		for chunk in chunks {
+			let tmpResult = await withTaskGroup(
+				of: UserListItemResponse?.self,
+				returning: [UserListItemResponse].self
+			) { group in
+				for id in chunk {
+					guard !Task.isCancelled else { return [] }
+					
+					group.addTask {
+						guard !Task.isCancelled else { return nil }
+						let task = Task<UserListItemResponse?, Never> { @MainActor [weak self] in
+							guard !Task.isCancelled, let self else { return nil }
+							return try? await service.provider.getUser(id: id)
+						}
+						
+						return await task.value
+					}
+				}
+				
+				var _results = [UserListItemResponse]()
+				for await value in group {
+					if let value {
+						_results.append(value)
+					}
+				}
+				
+				return _results
+			}
 			
-			users.append(contentsOf: newUsers)
-			currentPage += 1
-		} catch { onError(error) }
+			guard !Task.isCancelled else { return [] }
+			results.append(contentsOf: tmpResult)
+		}
+		
+		return results
+	}
+	
+	@Sendable nonisolated
+	func loadNextUsersPage(onAppear: Bool = false) async {
+		let currentPage = await currentPage
+		guard (onAppear && currentPage == 0) || !onAppear else { return }
+		
+		var sortingQueryValue: String?
+		await MainActor.run {
+			sortingQueryValue = currenctSortOption.rawValue
+			isLoading = true
+		}
+		
+		do {
+			let payload = RequestPayload(
+				pagination: .init(page: currentPage, size: 3),
+				sortingQueryValue: sortingQueryValue
+			)
+			
+			let newUsersData = try await service.provider.getUsers(payload: payload)
+			let newUsersIDs = newUsersData.itemsIDs
+			let newUsersPage = newUsersData.page
+			
+			let newUsers = await loadNewUsers(using: newUsersIDs)
+			
+			await MainActor.run {
+				data.performBatchUpdates(with: newUsers)
+//				users.append(
+//					contentsOf: newUsers
+//						.sorted(by: usersSortComparator)
+//						.filter(filterApplier)
+//				)
+				self.currentPage = newUsersPage + 1
+				isLoading = false
+			}
+			
+		} catch {
+			await MainActor.run {
+				isLoading = false
+				onError(error)
+			}
+		}
 	}
 	
 	@Sendable
 	func resetUsers() async {
-		guard !users.isEmpty else { return }
+		guard !data.state.withLock(\.list.isEmpty) else { return }
 		
 		HapticPerfromer.shared.play(.impact(.light))
 		
-		if visibleUsers.count < 9 { // on search filter active | load more
+		if data.state.withLock(\.visibleKeys.count) < 9 { // on search filter active | load more
 			await loadNextUsersPage()
 			return
 		}
@@ -86,11 +251,11 @@ extension StatisticsViewModel {
 		defer { isRefreshing = false }
 
 		guard currentPage > 0 else {
-			users.sort(by: usersSortComparator)
+//			data.list.sort(by: usersSortComparator)
 			return
 		}
 		currentPage = 0
-		users = []
+		data.clearList()
 		await loadNextUsersPage()
 	}
 	
@@ -98,6 +263,7 @@ extension StatisticsViewModel {
 		HapticPerfromer.shared.play(.impact(.light))
 		
 		currenctSortOption = option
+		data.onSortChanged(option)
 		
 		Task(priority: .userInitiated) {
 			await resetUsers()
@@ -107,24 +273,34 @@ extension StatisticsViewModel {
 
 // --- private helpers ---
 private extension StatisticsViewModel {
-	func usersSortComparator(_ lhs: UserListItemResponse, _ rhs: UserListItemResponse) -> Bool {
-		switch currenctSortOption {
+	nonisolated
+	func usersSortComparator(
+			_ lhs: Dictionary<String, UserListItemResponse>.Element,
+			_ rhs: Dictionary<String, UserListItemResponse>.Element,
+			using sortOption: SortOption
+		) -> Bool
+	{
+		switch sortOption {
 		case .rate:
-			return lhs.rating.localizedStandardCompare(rhs.rating) == .orderedDescending
+			return lhs.value.rating > rhs.value.rating
 		case .name:
-			let lhsPriority = comparatorPriority(lhs.name)
-			let rhsPriority = comparatorPriority(rhs.name)
+			let lhsPriority = comparatorPriority(lhs.value.name)
+			let rhsPriority = comparatorPriority(rhs.value.name)
 			
 			if lhsPriority != rhsPriority {
 				return lhsPriority < rhsPriority
 			}
 			
-			return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+			return lhs.value.name.localizedStandardCompare(rhs.value.name) == .orderedAscending
 		}
 	}
 	
-	func filterApplier(_ model: UserListItemResponse) -> Bool {
-		searchText.isEmpty || model.name.localizedCaseInsensitiveContains(searchText)
+	nonisolated
+	func filterApplier(
+		_ model: Dictionary<String, UserListItemResponse>.Element,
+		using searchText: String
+	) -> Bool {
+		searchText.isEmpty || model.value.name.localizedCaseInsensitiveContains(searchText)
 	}
 	
 	func onError(_ error: Error) {

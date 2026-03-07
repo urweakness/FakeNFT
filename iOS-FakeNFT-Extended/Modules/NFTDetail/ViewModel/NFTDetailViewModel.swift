@@ -10,10 +10,9 @@ import SwiftUI
 @Observable
 @MainActor
 final class NFTDetailViewModel {
-	private let currenciesService: CurrenciesServiceProtocol
+	let service: NFTDetailDIContainerProtocol
 	private let push: (Page) -> Void
-	@ObservationIgnored
-	private let screenID = UUID()
+	@ObservationIgnored private let screenID = UUID()
 	let authorCollection: [Dictionary<String, NFTModelContainer?>.Element]
 	
 	let authorID: String
@@ -25,14 +24,14 @@ final class NFTDetailViewModel {
 	private(set) var currencies = [CurrencyContainer]()
 	
 	init(
-		currenciesService: CurrenciesServiceProtocol,
+		service: NFTDetailDIContainerProtocol,
 		model: NFTModelContainer,
 		authorID: String,
 		authorCollection: [Dictionary<String, NFTModelContainer?>.Element],
 		authorWebsiteURLString: String,
 		push: @escaping (Page) -> Void
 	) {
-		self.currenciesService = currenciesService
+		self.service = service
 		self.push = push
 		self.authorID = authorID
 		self.authorCollection = authorCollection
@@ -46,7 +45,7 @@ final class NFTDetailViewModel {
 // --- internal helpers ---
 extension NFTDetailViewModel {
 	func loadCurrencies() async {
-		currencies = await currenciesService.get()
+//		currencies = await currenciesService.get()
 	}
 	
 	func updateCurrencies(_ notfication: Notification) {
@@ -87,21 +86,21 @@ private extension NFTDetailViewModel {
 		isFavoriteChanged: Bool = false,
 		isCartChanged: Bool = false
 	) {
-		model = .init(
-			nft: model.nft,
-			isFavorite: isFavoriteChanged ? !model.isFavorite : model.isFavorite,
-			isInCart: isCartChanged ? !model.isInCart : model.isInCart
-		)
-		
-		withAnimation(Constants.defaultAnimation) {
-			modelUpdateTriggerID = .init()
-		}
-		
-		sendUpdateNotification(
-			nftID: model.id,
-			isCartChanged: isCartChanged,
-			isFavoriteChanged: isFavoriteChanged
-		)
+//		model = .init(
+//			nft: model.nft,
+//			isFavorite: isFavoriteChanged ? !model.isFavorite : model.isFavorite,
+//			isInCart: isCartChanged ? !model.isInCart : model.isInCart
+//		)
+//		
+//		withAnimation(Constants.defaultAnimation) {
+//			modelUpdateTriggerID = .init()
+//		}
+//		
+//		sendUpdateNotification(
+//			nftID: model.id,
+//			isCartChanged: isCartChanged,
+//			isFavoriteChanged: isFavoriteChanged
+//		)
 	}
 	
 	func sendUpdateNotification(

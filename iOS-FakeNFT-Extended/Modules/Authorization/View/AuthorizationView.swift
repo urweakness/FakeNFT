@@ -7,33 +7,27 @@
 
 import SwiftUI
 
-fileprivate let appIconSize: CGFloat = 100
+fileprivate let appIconSize: CGFloat = 150
 
 struct AuthorizationView: View {
-	private let navigationTitle: String
-	
 	@State private var viewModel: AuthorizationViewModel
-	@StateObject private var debouncer = DebouncingViewModel()
 	
-	@Environment(\.colorScheme) private var theme
+	@Namespace private var authTransition
+	@FocusState private var focusedField: AuthField?
+	@State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 	
 	init(
-		page: AuthorizationPage,
+		service: AuthDIContainerProtocol,
 		secureStorage: AuthSecureStorage,
-		onComplete: @escaping () -> Void,
-		performLoginFlow: @escaping @MainActor () -> Void,
-		performRegistrationFlow: @escaping @MainActor () -> Void,
-		performForgotPasswordFlow: @escaping @MainActor () -> Void
+		onBack: @escaping () -> Void,
+		onComplete: @escaping () -> Void
 	) {
-		navigationTitle = page.title
 		_viewModel = .init(
 			initialValue: .init(
-				page: page,
+				service: service,
 				secureStorage: secureStorage,
-				onComplete: onComplete,
-				performLoginFlow: performLoginFlow,
-				performRegistrationFlow: performRegistrationFlow,
-				performForgotPasswordFlow: performForgotPasswordFlow
+				onBack: onBack,
+				onComplete: onComplete
 			)
 		)
 	}
@@ -41,233 +35,110 @@ struct AuthorizationView: View {
 	var body: some View {
 		ZStack {
 			Color.ypWhite.ignoresSafeArea()
-			
-			Color.ypWhite.ignoresSafeArea()
-				.padding(.horizontal)
-				.padding(.horizontal)
-				.gesture(keyboardDismissGesture)
-			
 			content
 		}
-		.overlay(content: blinkingAppIcon)
-		.applyRepeatableAlert(
-			isPresented: $viewModel.errorIsPresented,
-			message: viewModel.page.error,
-			didTapRepeat: viewModel.performMainButtonAction
-		)
-		.animation(.default, value: viewModel.errorIsPresented)
-		.navigationModifiers(title: navigationTitle)
-		.keyboardMessageReceive(setFocusState: viewModel.setFocusState)
-		.safeAreaInset(edge: .bottom, content: enterWithResetContent)
-		.onAppear(perform: performOnAppear)
-		.onDisappear(perform: performOnDissapear)
-		.onChange(of: viewModel.bindingPassword.wrappedValue) { viewModel.loginResult = nil }
-		.onChange(of: viewModel.isFocused) {
-			HapticPerfromer.shared.play(.selection)
-		}
-		.applyToolbar()
+//		.applyRepeatableAlert(
+//			isPresented: $viewModel.errorIsPresented,
+//			message: .loginError,
+//			didTapRepeat: viewModel.
+//		)
+//		.animation(
+//			.default,
+//			value: viewModel.errorIsPresented
+//		)
+		.onReceive(timer, perform: viewModel.onTimerTick)
+		.task(viewModel.restorePhoneNumberFromStorage)
 	}
 	
 	private var content: some View {
-		GeometryReader { geo in
-			VStack(spacing: 16) {
-				LoginTextField(
-					text: $debouncer.text,
-					placeholder: String(localized: .email),
-					result: viewModel.page == .restorePassword ? $viewModel.loginResult : $viewModel.emailResult,
-					messageAlignment: viewModel.emailMessageAlignemnt
-				)
-				
-				if viewModel.page != .restorePassword {
-					LoginTextField(
-						text: viewModel.bindingPassword,
-						placeholder: String(localized: .pswd),
-						isSecure: true,
-						result: $viewModel.loginResult,
-						messageAlignment: .bottom
-					)
-				}
-				Spacer()
-			}
-			.safeAreaPadding(.horizontal)
-			.frame(width: geo.size.width, height: geo.size.height * 0.2)
-			.position(
-				x: geo.frame(in: .local).midX,
-				y: geo.frame(in: .local).midY - (viewModel.isFocused ? 100 : 0)
+		VStack(spacing: 100) {
+			Color.clear.frame(height: 0)
+			
+			AuthorizationTextContentView(
+				title: viewModel.flowTitle,
+				description: viewModel.flowDescription
 			)
-			.animation(.linear(duration: 0.15), value: viewModel.isFocused)
+			
+			Group {
+				if viewModel.isOTP {
+					OTPView()
+						.onChange(of: viewModel.otp, checkOTP)
+						.task {
+							focusedField = .otp
+							viewModel.performFirstAppearOTPSender()
+						}
+				} else {
+					PhoneVerificationView(
+						value: $viewModel.phoneNumber,
+						namespace: authTransition,
+						focusedField: _focusedField
+					)
+					.task { focusedField = .phone }
+				}
+			}
+			.frame(height: 80)
+			Spacer()
 		}
-		.ignoresSafeArea(.all)
+		.safeAreaInset(edge: .top) {
+			AuthorizationTopToolbarView(
+				backAction: viewModel.backAction,
+				proceedAction: viewModel.performOTP,
+				isOTP: viewModel.isOTP,
+				isLoading: viewModel.isLoading,
+				phoneNumberCount: viewModel.phoneNumber.count
+			)
+		}
+		.animation(Constants.defaultAnimation, value: viewModel.isOTP)
+		.onChange(of: viewModel.isLoading, onChangeIsLoadingState)
+		.onChange(of: focusedField, onFocusFieldChange)
+		.ignoresSafeArea(.keyboard)
+		.allowsHitTesting(!viewModel.isLoading)
 	}
 }
 
 // MARK: - AuthorizationView Extensions
 // --- subviews ---
-fileprivate extension AuthorizationView {
-	func blinkingAppIcon() -> some View {
-		GeometryReader { geo in
-			if !viewModel.isFocused {
-				BlinkingAppIcon(imageSize: appIconSize)
-					.position(
-						x: geo.size.width / 2,
-						y: geo.frame(in: .local).midY / 2
-					)
-					.transition(
-						.asymmetric(
-							insertion:
-									.move(edge: .bottom)
-									.combined(with: .scale),
-							removal:
-									.scale(scale: 0, anchor: .top)
-									.combined(with: .offset(y: 80))
-						)
-					)
-			}
-		}
-		.ignoresSafeArea(.all)
-		.animation(
-			Constants.defaultAnimation,
-			value: viewModel.isFocused
-		)
-	}
-	
-	func enterWithResetContent() -> some View {
-		VStack(spacing: 15) {
+private extension AuthorizationView {
+	func OTPView() -> some View {
+		VStack(spacing: 16) {
+			OTPVerificationView(
+				value: $viewModel.otp,
+				namespace: authTransition,
+				typingState: viewModel.typingState,
+				clearField: { viewModel.otp = "" },
+				focusedField: _focusedField
+			)
+			.animation(Constants.defaultAnimation, value: viewModel.typingState)
 			
-			authButton
-			
-			VStack(spacing: 8) {
-				forgotPasswordView
-				registrationButton
-			}
-			.font(.regular13)
-			.foregroundStyle(.ypBlack)
-		}
-		.padding([.bottom, .horizontal])
-	}
-	
-	private var authButton: some View {
-		Button(action: viewModel.performMainButtonAction) {
-			Group {
-				Text(viewModel.page.mainButtonTitle)
-					.font(.bold17)
-					.opacity(viewModel.isLoading || viewModel.isSuccess ? 0 : 1)
-					.overlay {
-						Group {
-							if viewModel.isSuccess {
-								Image.checkmarkCircle
-									.resizable()
-									.scaledToFit()
-									.foregroundStyle(.ypGreenUniversal)
-									.transition(.scale)
-							} else if viewModel.isLoading {
-								ProgressView()
-									.colorInvert()
-									.progressViewStyle(.circular)
-									.transition(.scale)
-							}
-						}
-						.scaleEffect(1.2)
-					}
-			}
-			.padding(.vertical, 8)
-		}
-		.nftButtonStyle(filled: true)
-		.disabled(!viewModel.isFieldsValid || viewModel.isLoading)
-		.animation(Constants.defaultAnimation, value: viewModel.isFieldsValid)
-		.animation(Constants.defaultAnimation, value: viewModel.isLoading)
-		.animation(Constants.defaultAnimation, value: viewModel.isSuccess)
-	}
-	
-	@ViewBuilder
-	private var forgotPasswordView: some View {
-		if viewModel.page == .login && !viewModel.isFocused {
-			Button {
-				HapticPerfromer.shared.play(.impact(.light))
-				viewModel.performForgotPassword()
-			} label: {
-				Text(.forgotPassword)
-					.foregroundStyle(.accent)
-			}
-			.transition(.scale.combined(with: .opacity))
-		}
-	}
-	
-	@ViewBuilder
-	private var registrationButton: some View {
-		if viewModel.page == .login && !viewModel.isFocused {
-			HStack {
-				Text(.haventAnAccount)
-				Button {
-					HapticPerfromer.shared.play(.impact(.light))
-					viewModel.performRegistration()
-				} label: {
-					Text(.register)
-						.foregroundStyle(.accent)
-				}
-			}
-			.transition(.scale.combined(with: .opacity))
+			OTPVerificationResendButtonView(
+				isLoading: viewModel.isLoading,
+				performOTPSender: viewModel.performOTPSender,
+				estimatedOTPResendTime: viewModel.estimatedOTPResendTime
+			)
+			.animation(Constants.defaultAnimation, value: viewModel.isLoading)
 		}
 	}
 }
 
 // --- helpers ---
 private extension AuthorizationView {
-	func performOnAppear() {
-		viewModel.setFocusState(false)
-		debouncer.onDebounce = viewModel.onDebounce
+	func onChangeIsLoadingState(_: Bool, isLoading: Bool) {
+		if isLoading {
+			focusedField = nil
+			return
+		}
+		
+		focusedField = viewModel.isOTP ? .otp : .phone
 	}
 	
-	func performOnDissapear() {
-		viewModel.viewDidDisappeared()
-		debouncer.onDebounce = nil
-		debouncer.text = ""
+	func onFocusFieldChange(_: AuthField?, state: AuthField?) {
+		viewModel.typingState = state == .otp ? .typing : .none
 	}
 	
-	var keyboardDismissGesture: some Gesture {
-		DragGesture()
-			.onChanged {
-				if abs($0.translation.height) > 10 {
-					viewModel.dismissKeyboard()
-				}
-			}
-	}
-}
-
-// MARK: - View helpers
-fileprivate extension View {
-	func applyToolbar() -> some View {
-		self
-			.toolbar {
-				ToolbarItem(placement: .title) {
-					Image(.vector)
-						.resizable()
-						.scaledToFit()
-						.scaleEffect(0.6)
-				}
-			}
-	}
-	
-	func navigationModifiers(title: String) -> some View {
-		self
-			.navigationTitle(title)
-			.navigationBarTitleDisplayMode(.large)
-	}
-	
-	func keyboardMessageReceive(setFocusState: @escaping (Bool) -> Void) -> some View {
-		self
-			.onReceive(
-				NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
-			) { _ in
-				setFocusState(false)
-			}
-			.onReceive(
-				NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
-			) { _ in
-				withAnimation(Constants.defaultAnimation) {
-					setFocusState(true)
-				}
-			}
+	func checkOTP(_: String, newValue otp: String) {
+		if otp.count == 6 {
+			viewModel.performOTPVerify()
+		}
 	}
 }
 
@@ -276,12 +147,10 @@ fileprivate extension View {
 #Preview {
 	NavigationStack {
 		AuthorizationView(
-			page: .login,
+			service: AppContainer.debugMock.makeAuthDIContainer(),
 			secureStorage: .init(service: Constants.userDataKeychainService),
-			onComplete: {},
-			performLoginFlow: {},
-			performRegistrationFlow: {},
-			performForgotPasswordFlow: {}
+			onBack: {},
+			onComplete: {}
 		)
 	}
 }

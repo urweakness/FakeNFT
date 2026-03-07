@@ -7,9 +7,12 @@
 
 import SwiftUI
 
+enum LoadingState {
+	case idle, loading, error
+}
+
 struct AboutAuthorView: View {
 	let websiteURLString: String
-	let onLoadingStateChange: (LoadingState) -> Void
 	
 	@State private var loadingState: LoadingState = .idle
 	@Environment(\.colorScheme) private var theme
@@ -17,9 +20,6 @@ struct AboutAuthorView: View {
 	var body: some View {
 		ZStack {
 			Color.ypWhite.ignoresSafeArea()
-				.onChange(of: loadingState) {
-					onLoadingStateChange(loadingState)
-				}
 
 			if let url = URL(string: websiteURLString) {
 				WebViewRepresentable(
@@ -35,10 +35,7 @@ struct AboutAuthorView: View {
 
 #Preview {
 	NavigationStack {
-		AboutAuthorView(
-			websiteURLString: "https://www.google.com",
-			onLoadingStateChange: {_ in}
-		)
+		AboutAuthorView(websiteURLString: "https://www.google.com")
 		.customNavigationBackButton(hasNotBackButton: true, backAction: {})
 	}
 }

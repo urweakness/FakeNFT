@@ -12,7 +12,12 @@ import SwiftUI
 final class Coordinator {
 	private let secureStorage = AuthSecureStorage(service: Constants.userDataKeychainService)
 	private let appContainer: AppContainer
-	private let localStorage = StorageActor.shared
+	
+	private var tab: Tab = .catalog {
+		didSet {
+			didUpdateTab(tab)
+		}
+	}
 	private var path = [Page]() {
 		didSet {
 			didUpdatePath(path)
@@ -39,6 +44,13 @@ final class Coordinator {
 // MARK: - Coordinator Extensions
 // --- internal bindings ---
 extension Coordinator {
+	var bindingTab: Binding<Tab> {
+		.init(
+			get: { self.tab },
+			set: { [weak self] in self?.tab = $0 }
+		)
+	}
+	
 	var bindingPath: Binding<[Page]> {
 		.init(
 			get: { self.path },
@@ -95,81 +107,6 @@ private extension Coordinator {
 	}
 }
 
-// --- private helpers ---
-private extension Coordinator {	
-	func onLoadingStateFromWebsite(_ state: LoadingState) {
-		appContainer.api.setLoadingStateFromWebsite(state)
-	}
-	
-	func onSplashComplete() {
-		// no lifecycle handler 'cause of onSplashComplete calls once, user cannot call onSplashComplete by himself
-		Task(priority: .userInitiated) {
-			async let isOnboardingComplete: Bool? = localStorage.value(forKey: Constants.isOnboardingCompleteKey)
-			async let isAuthed: Bool? = localStorage.value(forKey: Constants.isAuthedKey)
-
-			let (onboarded, authed) = await (isOnboardingComplete ?? false, isAuthed ?? false)
-			
-			let newPage: Page
-			if onboarded {
-				if authed {
-					newPage = .tabView
-				} else {
-					newPage = .authorization(.login)
-				}
-			} else {
-				newPage = .onboarding
-			}
-			
-			await MainActor.run {
-				var transaction = Transaction()
-				transaction.disablesAnimations = true
-				
-				withTransaction(transaction) {
-					path = [newPage]
-				}
-			}
-		}
-	}
-	
-	func onOnboardingComplete() {
-		Task(priority: .userInitiated) {
-			await localStorage.set(true, forKey: Constants.isOnboardingCompleteKey)
-			
-			await MainActor.run {
-				var transaction = Transaction()
-				transaction.disablesAnimations = true
-				
-				withTransaction(transaction) {
-					path = [.authorization(.login)]
-				}
-			}
-		}
-	}
-	
-	func performRegistrationFlow() {
-		push(.authorization(.reg))
-	}
-	
-	func performForgotPasswordFlow() {
-		push(.authorization(.restorePassword))
-	}
-	
-	func onAuthorizationComplete() {
-		Task(priority: .userInitiated) {
-			await self.localStorage.set(true, forKey: Constants.isAuthedKey)
-			
-			await MainActor.run {
-				var transaction = Transaction()
-				transaction.disablesAnimations = true
-				
-				withTransaction(transaction) {
-					path = [.tabView]
-				}
-			}
-		}
-	}
-}
-
 // --- internal navigation ---
 extension Coordinator {
 	func push(_ page: Page) {
@@ -209,43 +146,19 @@ extension Coordinator {
 	@ViewBuilder
 	func build(_ page: Page) -> some View {
 		switch page {
-		case .splash:
-			SplashView(onComplete: onSplashComplete)
-			
-		case .authorization(let page):
-			AuthorizationView(
-				page: page,
-				secureStorage: secureStorage,
-				onComplete: onAuthorizationComplete,
-				performLoginFlow: pop,
-				performRegistrationFlow: performRegistrationFlow,
-				performForgotPasswordFlow: performForgotPasswordFlow
-			)
-			
-		case .onboarding:
-			OnboardingView(onComplete: onOnboardingComplete)
-			
-		case .tabView:
-			TabBarView(
-				appContainer: appContainer,
-				push: push,
-				present: present,
-				dismiss: dismissSheet,
-				didUpdateTab: didUpdateTab
+		case .main:
+			MainTabView(
+				content: content,
+				tab: bindingTab
 			)
 			
 		case .aboutAuthor(let websiteURLString):
-			AboutAuthorView(
-				websiteURLString: websiteURLString,
-				onLoadingStateChange: onLoadingStateFromWebsite
-			)
+			AboutAuthorView(websiteURLString: websiteURLString)
 			
 		case let .nftDetail(nft, authorID, authorCollection, authorWebsiteURLString):
 			NFTDetailView(
 				model: nft,
-				nftService: appContainer.nftService,
-				currenciesService: appContainer.currenciesService,
-				getUser: appContainer.api.getUser,
+				service: appContainer.makeNFTDetailDIContainer(),
 				authorID: authorID,
 				authorCollection: authorCollection,
 				authorWebsiteURLString: authorWebsiteURLString,
@@ -284,6 +197,43 @@ extension Coordinator {
 	}
 }
 
+// -- main tab view builder ---
+extension Coordinator {
+	@ViewBuilder
+	func content(for tab: Tab) -> some View {
+		switch tab {
+//		case .profile:
+//			ProfileView(
+//				service: appContainer.makeProfileDIContainer(),
+//				push: push
+//			)
+			
+		case .catalog:
+			CatalogView(
+				service: appContainer.makeCatalogDIContainer(),
+				push: push
+			)
+			
+		case .cart:
+			CartView(
+				service: appContainer.makeCartDIContainer(),
+				onSubmit: { [weak self] in self?.push(.cart(.paymentMethodChoose)) }
+			)
+			
+		case .statistics:
+			StatisticsView(
+				service: appContainer.makeStatisticsDIContainer(),
+				push: push
+			)
+		case .settings:
+			SettingsView(
+				service: appContainer.makeSettingsDIContainer(),
+				deepLinkHandler: {_ in}
+			)
+		}
+	}
+}
+
 // -- statistics flow builder
 extension Coordinator {
 	@ViewBuilder
@@ -297,9 +247,7 @@ extension Coordinator {
 			StatisticsNFTCollectionView(
 				initialNFTsIDs: nftsIDs,
 				authorID: authorID,
-				loadingState: appContainer.api.loadingState,
-				nftService: appContainer.nftService,
-				loadAuthor: appContainer.api.getUser,
+				service: appContainer.makeNFTManagerDIContainer(),
 				didTapDetail: { [weak self] model, authorCollection in
 					self?.push(
 						.nftDetail(
@@ -314,7 +262,6 @@ extension Coordinator {
 			
 		case .profile(let profile):
 			StatisticsProfileView(
-				api: appContainer.api,
 				push: push,
 				model: profile
 			)
@@ -329,8 +276,7 @@ private extension Coordinator {
 		switch page {
 		case .paymentMethodChoose:
 			PaymentMethodChooseView(
-				currenciesService: appContainer.currenciesService,
-				cartService: appContainer.cartService,
+				service: appContainer.makePaymentDIContainer(),
 				onComplete: { [weak self] in self?.push(.cart(.successPayment)) }
 			)
 			
@@ -347,11 +293,10 @@ private extension Coordinator {
         switch page {
         case .catalogDetails(let catalog):
             CatalogNFTCollectionView(
-				loadCollection: appContainer.api.getCollection,
 				backAction: pop,
 				performAuthorSite: { [weak self] in self?.push(.aboutAuthor(urlString: $0)) },
                 catalog: catalog,
-				nftService: appContainer.nftService
+				service: appContainer.makeNFTManagerDIContainer()
             )
         }
     }
@@ -365,19 +310,20 @@ private extension Coordinator {
         case .editProfile(let profile):
             EditProfileView(
                 profile: profile,
-                profileService: appContainer.profileService,
+				service: appContainer.makeProfileDIContainer(),
                 onCancel: pop
             )
         case .myNFTs(let ids):
 			MyNFTView(
-				favoritesService: appContainer.nftService.favouritesService,
-				loadNFT: appContainer.api.getNFT,
-				loadPurchasedNFTs: appContainer.purchasedNFTsService.get,
+				service: appContainer.makeNFTManagerDIContainer(),
 				initialNFTsIDs: ids
 			)
 
         case .favoriteNFTs(let ids):
-			FavoriteNFTView(service: appContainer.nftService, initialNFTsIDs: ids)
+			FavoriteNFTView(
+				service: appContainer.makeNFTManagerDIContainer(),
+				initialNFTsIDs: ids
+			)
 
         }
     }

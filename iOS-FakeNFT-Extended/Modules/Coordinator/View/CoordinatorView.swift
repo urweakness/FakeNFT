@@ -15,7 +15,7 @@ struct CoordinatorView: View {
 	
 	var body: some View {
 		NavigationStack(path: coordinator.bindingPath) {
-			coordinator.build(.splash)
+			coordinator.build(.main)
 				.navigationDestination(for: Page.self) { page in
 					coordinator.build(page)
 						.customNavigationBackButton(
@@ -56,7 +56,7 @@ struct CoordinatorView: View {
 	
 	private func performLaunchAction() {
 		guard
-			coordinator.bindingPath.wrappedValue.last == .tabView,
+			coordinator.bindingPath.wrappedValue.last == .main,
 			!ratingIsAlreadyPresentedThisLaunch,
 			ratePresentConditionIsTrue
 		else { return }
@@ -81,7 +81,7 @@ struct CoordinatorView: View {
 #if DEBUG
 #Preview {
 	CoordinatorView(
-		appContainer: .mock,
+		appContainer: .debugMock,
 		didUpdatePath: { _ in },
 		didUpdateTab: { _ in }
 	)

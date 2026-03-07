@@ -45,13 +45,22 @@ struct StatisticsSortActionsViewModifier: ViewModifier {
 					activeSortOption: activeSortOption.description,
 					actions: {
 						Group {
-							Button(.byName) {
+							Button {
 								activeSortOption = .name
+							} label: {
+								Text(.byName)
+								if activeSortOption == .name {
+									Image.checkmarkCircle
+								}
 							}
-							Button(.byRating) {
+							Button {
 								activeSortOption = .rate
+							} label: {
+								Text(.byRating)
+								if activeSortOption == .rate {
+									Image.checkmarkCircle
+								}
 							}
-							Button(.close, role: .cancel) {}
 						}
 					}
 				)

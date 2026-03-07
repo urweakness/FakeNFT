@@ -67,14 +67,10 @@ struct BaseConfirmationDialogViewModifier<Actions: View>: ViewModifier {
 	private var content: some View {
 		VStack(spacing: 0) {
 			HStack {
-				Spacer()
+				searchBar
 				sortView
 			}
-			.offset(x: placement == .toolbar ? 8 : 0)
-			.padding(.trailing, placement == .safeAreaTop ? 8 : 0)
-			.padding(.leading)
-			
-			searchBar
+			.padding(.trailing, 12)
 		}
 	}
 	
@@ -134,37 +130,23 @@ private extension BaseConfirmationDialogViewModifier {
 			.padding(6)
 			.background(.quinary)
 			.clipShape(RoundedRectangle(cornerRadius: 8))
-			.padding(.horizontal)
+			.padding(.leading)
 			.textInputAutocapitalization(.never)
 			.autocorrectionDisabled()
 		}
 	}
 	
 	private var sortView: some View {
-		HStack(spacing: 0) {
-			Button {
-				withAnimation(animation) {
-					HapticPerfromer.shared.play(.impact(.light))
-					isPresented.toggle()
-				}
-			} label: {
-				Text(activeSortOption)
-					.foregroundStyle(.ypGreenUniversal)
-					.contentTransition(.numericText())
-					.font(.medium10)
-			}
-			.buttonStyle(.plain)
-			
-			RoundedRectangle(cornerRadius: 8)
-				.fill(.ypBlack)
-				.frame(width: 0.5, height: 20)
-				.offset(x: placement == .toolbar ? 6 : 3)
-			
-			ToolbarSortButton(action: {
-				withAnimation(animation) {
-					isPresented.toggle()
-				}
-			})
+		Menu {
+			actions()
+		} label: {
+			Image(systemName: "line.3.horizontal.decrease.circle")
+				.foregroundStyle(.ypBlack)
+				.font(.sortIcon)
+				.fontWeight(.light)
 		}
+		.menuStyle(.button)
+		.menuIndicator(.visible)
+		.menuOrder(.fixed)
 	}
 }

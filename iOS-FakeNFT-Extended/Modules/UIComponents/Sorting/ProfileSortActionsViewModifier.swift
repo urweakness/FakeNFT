@@ -35,16 +35,30 @@ struct ProfileSortActionsViewModifier: ViewModifier {
 					activeSortOption: activeSortOption.description,
 					actions: {
 						Group {
-							Button(.byCost) {
+							Button {
 								activeSortOption = .cost
+							} label: {
+								Text(.byCost)
+								if activeSortOption == .cost {
+									Image.checkmarkCircle
+								}
 							}
-							Button(.byRating) {
+							Button {
 								activeSortOption = .rate
+							} label: {
+								Text(.byRating)
+								if activeSortOption == .rate {
+									Image.checkmarkCircle
+								}
 							}
-							Button(.byTitle) {
+							Button {
 								activeSortOption = .name
+							} label: {
+								Text(.byTitle)
+								if activeSortOption == .name {
+									Image.checkmarkCircle
+								}
 							}
-							Button(.close, role: .cancel) {}
 						}
 					}
 				)

@@ -35,13 +35,22 @@ struct CatalogSortActionsViewModifier: ViewModifier {
                     activeSortOption: activeSortOption.description,
                     actions: {
                         Group {
-                            Button(.byTitle) {
+							Button {
                                 activeSortOption = .name
-                            }
-                            Button(.byNFTQuantity) {
+							} label: {
+								Text(.byTitle)
+								if activeSortOption == .name {
+									Image.checkmarkCircle
+								}
+							}
+                            Button {
                                 activeSortOption = .nftCount
-                            }
-                            Button(.close, role: .cancel) {}
+							} label: {
+								Text(.byNFTQuantity)
+								if activeSortOption == .nftCount {
+									Image.checkmarkCircle
+								}
+							}
                         }
                     }
                 )

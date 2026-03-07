@@ -7,21 +7,28 @@
 
 import Network
 import Combine
+import os
 
-@MainActor
-final class NetworkMonitor: ObservableObject {
+nonisolated protocol NetworkMonitorProtocol: Sendable {
+	@MainActor var isOnlineUI: Bool { get }
+	
+	var isOnline: Bool { get }
+	var isWifiOnly: Bool { get }
+	var isLowQuality: Bool { get }
+}
+
+final class NetworkMonitor {
+	private let networkState = OSAllocatedUnfairLock(initialState: MonitorState())
 	static let shared = NetworkMonitor()
 	
-	@Published private var isReachable = false
-	@Published private var interfaceType: InterfaceType = .unknown
-	@Published private var isExpensive = false
-	
-	enum InterfaceType {
-		case wifi, cellular, wired, other, unknown
-	}
-	
 	private let monitor = NWPathMonitor()
-	private let queue = DispatchQueue(label: "NetworkMonitor.queue")
+	private let queue = DispatchQueue(
+		label: "NetworkMonitor.queue",
+		qos: .utility,
+		attributes: .initiallyInactive,
+		autoreleaseFrequency: .never,
+		target: .global(qos: .utility)
+	)
 	
 	private init() {
 		startMonitoring()
@@ -30,37 +37,64 @@ final class NetworkMonitor: ObservableObject {
 	deinit {
 		monitor.cancel()
 	}
-	
-	private func startMonitoring() {
-		monitor.pathUpdateHandler = { [weak self] path in
-			guard let self else { return }
+}
+
+// MARK: - NetworkMonitor Extensions
+// --- helpers ---
+private extension NetworkMonitor {
+	struct MonitorState: Sendable {
+		var isReachable = false
+		var interfaceType: InterfaceType = .unknown
+		var isExpensive = false
+		
+		mutating func classifyInterface(_ path: NWPath) {
+			let type: InterfaceType
+			if path.usesInterfaceType(.wifi) { type = .wifi }
+			else if path.usesInterfaceType(.cellular) { type = .cellular }
+			else if path.usesInterfaceType(.wiredEthernet) { type = .wired }
+			else if path.availableInterfaces.isEmpty { type = .unknown }
+			else { type = .other }
 			
-			Task(priority: .utility) { @MainActor in
-				self.isReachable = path.status == .satisfied
-				self.isExpensive = path.isExpensive
-				self.interfaceType = self.classifyInterface(path)
-				
-				// Debug log
-				print("Network: \(self.isReachable ? "Online" : "Offline") | \(self.interfaceType) | Expensive: \(self.isExpensive)")
-			}
+			interfaceType = type
 		}
-		monitor.start(queue: queue)
 	}
 	
-	private func classifyInterface(_ path: NWPath) -> InterfaceType {
-		if path.usesInterfaceType(.wifi) { return .wifi }
-		if path.usesInterfaceType(.cellular) { return .cellular }
-		if path.usesInterfaceType(.wiredEthernet) { return .wired }
-		if path.availableInterfaces.isEmpty { return .unknown }
-		return .other
+	enum InterfaceType {
+		case wifi, cellular, wired, other, unknown
 	}
 	
-	/// Синхронная проверка (cached)
-	var isOnline: Bool { isReachable }
+	func startMonitoring() {
+	   monitor.pathUpdateHandler = { [weak self] path in
+		   guard let self else { return }
+		   
+		   networkState.withLock { state in
+			   state.isReachable = path.status == .satisfied
+			   state.isExpensive = path.isExpensive
+			   state.classifyInterface(path)
+			   
+			   // Debug log
+			   print("Network: \(state.isReachable ? "Online" : "Offline") | \(state.interfaceType) | Expensive: \(state.isExpensive)")
+		   }
+	   }
+	   
+	   queue.activate()
+	   monitor.start(queue: queue)
+   }
+}
+
+// --- conformance ---
+extension NetworkMonitor: NetworkMonitorProtocol {
+	@MainActor var isOnlineUI: Bool {
+		isOnline
+	}
 	
-	/// Только WiFi (без cellular)
-	var isWifiOnly: Bool { interfaceType == .wifi }
-	
-	/// Low quality (cellular + expensive)
-	var isLowQuality: Bool { interfaceType == .cellular || isExpensive }
+	nonisolated var isOnline: Bool {
+		networkState.withLock(\.isReachable)
+	}
+	nonisolated var isWifiOnly: Bool {
+		networkState.withLock { $0.interfaceType == .wifi }
+	}
+	nonisolated var isLowQuality: Bool {
+		networkState.withLock { $0.interfaceType == .cellular || $0.isExpensive }
+	}
 }

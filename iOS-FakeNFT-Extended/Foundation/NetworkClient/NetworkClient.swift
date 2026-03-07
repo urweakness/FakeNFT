@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 enum NetworkClientError: Error {
     case httpStatusCode(Int)
@@ -9,30 +10,68 @@ enum NetworkClientError: Error {
 }
 
 protocol NetworkClient: Sendable {
-    func send(request: NetworkRequest) async throws -> Data
-	func send<T: Decodable & Sendable>(_ type: T.Type, request: NetworkRequest) async throws -> T
+	func send<R: NetworkRequestProtocol>(request: R) async throws -> Void
+	func send<R: NetworkRequestProtocol>(request: R) async throws -> Data
+	func send<T, R>(_ type: T.Type, request: R) async throws -> T where T : Decodable & Sendable, R : NetworkRequestProtocol
 }
 
-actor DefaultNetworkClient: NetworkClient {
-    private let session: URLSession
-    private let decoder: JSONDecoder
-
-    init(
-        session: URLSession = URLSession.shared,
-        decoder: JSONDecoder = JSONDecoder(),
-    ) {
-        self.session = session
-        self.decoder = decoder
-    }
+final class DefaultNetworkClient: Sendable {
+	struct State: Sendable {
+		let session: URLSession
+		let decoder: JSONDecoder
+		let encoder: JSONEncoder
+	}
+	
+	private let state: OSAllocatedUnfairLock<State>
+	
+	init(sslDelegate: URLSessionDelegate? = nil) {
+		let configuration = URLSessionConfiguration.default
+		configuration.timeoutIntervalForRequest = 30
+		configuration.waitsForConnectivity = true
+		
+		let session = URLSession(
+			configuration: configuration,
+			delegate: sslDelegate,
+			delegateQueue: nil
+		)
+		
+		state = .init(
+			initialState: .init(
+				session: session,
+				decoder: Self.makeDecoder(),
+				encoder: Self.makeEncoder()
+			)
+		)
+	}
+	
+	static func makeDecoder() -> JSONDecoder {
+		let decoder = JSONDecoder()
+		decoder.dateDecodingStrategy = .iso8601
+		return decoder
+	}
+	
+	static func makeEncoder() -> JSONEncoder {
+		let encoder = JSONEncoder()
+		encoder.dateEncodingStrategy = .iso8601
+		encoder.outputFormatting = .prettyPrinted
+		return encoder
+	}
 }
 
 // MARK: - DefaultNetworkClient Extensions
 
 // --- internal methods ---
-extension DefaultNetworkClient {
-	func send(request: NetworkRequest) async throws -> Data {
+extension DefaultNetworkClient: NetworkClient {
+	func send<R>(request: R) async throws -> Void where R : NetworkRequestProtocol {
+		let _: Data = try await send(request: request)
+	}
+
+	func send<R>(request: R) async throws -> Data where R : NetworkRequestProtocol {
 		let urlRequest = try create(request: request)
+		
+		let session = state.withLock(\.session)
 		let (data, response) = try await session.data(for: urlRequest)
+		
 		guard let response = response as? HTTPURLResponse else {
 			throw NetworkClientError.urlSessionError
 		}
@@ -42,89 +81,64 @@ extension DefaultNetworkClient {
 		return data
 	}
 
-	func send<T: Decodable & Sendable>(_ type: T.Type, request: NetworkRequest) async throws -> T {
-		let data = try await send(request: request)
+	func send<T, R>(_ type: T.Type, request: R) async throws -> T where T : Decodable, T : Sendable, R : NetworkRequestProtocol {
+		let data: Data = try await send(request: request)
 		return try await parse(data: data)
 	}
 }
 
 // --- private helpers ---
 private extension DefaultNetworkClient {
-	private func create(request: NetworkRequest) throws -> URLRequest {
-		guard let endpoint = request.endpoint else {
+	private func create<R: NetworkRequestProtocol>(request: R) throws -> URLRequest {
+		let path = "http://localhost:8080/\(RequestConstants.version)/\(request.endpoint.path)"
+		guard let url = URL(string: path) else {
 			throw NetworkClientError.incorrectRequest("Empty endpoint")
 		}
 
-		var urlRequest = URLRequest(url: endpoint)
-		urlRequest.httpMethod = request.httpMethod.rawValue
-
+		var urlRequest = URLRequest(url: url)
+		let method = request.endpoint.httpMethod
+		urlRequest.httpMethod = method.rawValue
+		
 		if let dto = request.dto {
-			let params = dto.asFormURLEncodedParameters()
-			let bodyString = formURLEncodedString(from: params)
-			
-			urlRequest.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-			urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-			urlRequest.httpBody = bodyString.data(using: .utf8)
+			if method == .GET {
+				if let payload = dto as? RequestPayload {
+					var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+					components?.queryItems = payload.dict.compactMap { key, value in
+						guard let value else { return nil }
+						return URLQueryItem(name: key, value: value)
+					}
+					
+					if let finalURL = components?.url {
+						urlRequest.url = finalURL
+					}
+					
+//					urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+				} else {
+					print("DefaultNetworkClient: Failed to cast dto to RequestPayload: \(dto)")
+				}
+			} else {
+				let encoder = state.withLock(\.encoder)
+				if let httpBody = try? encoder.encode(dto) {
+					urlRequest.httpBody = httpBody
+					urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+				} else {
+					print("DefaultNetworkClient: Failed to encode dto: \(dto)")
+				}
+				
+			}
 		}
-
+		
 		urlRequest.addValue(RequestConstants.token, forHTTPHeaderField: "X-Practicum-Mobile-Token")
 		return urlRequest
 	}
 
 	private func parse<T: Decodable>(data: Data) async throws -> T {
 		do {
+			let decoder = state.withLock(\.decoder)
 			return try decoder.decode(T.self, from: data)
 		} catch {
+			print("DefaultNetworkClient: Decoding error: \(error.localizedDescription)")
 			throw NetworkClientError.parsingError
-		}
-	}
-	
-	private func formURLEncodedString(from parameters: [String: String]) -> String {
-		parameters.map { key, value in
-			"\(key)=\(value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
-		}
-		.joined(separator: "&")
-	}
-}
-
-extension Encodable {
-	func asFormURLEncodedParameters() -> [String: String] {
-		let mirror = Mirror(reflecting: self)
-		var params: [String: String] = [:]
-		
-		for child in mirror.children {
-			guard let key = child.label else { continue }
-			if let value = child.value as? String {
-				params[key] = value
-			} else if let value = child.value as? [String] {
-				params[key] = value.joined(separator: ",")
-			} else if let value = child.value as? [CustomStringConvertible] {
-				params[key] = value.map { $0.description }.joined(separator: ",")
-			} else if let value = child.value as? CustomStringConvertible {
-				params[key] = value.description
-			} else if let value = child.value as? OptionalProtocol, !value.isNil {
-				params[key] = value.stringValue
-			} else {
-				params[key] = "null"
-			}
-		}
-		return params
-	}
-}
-
-protocol OptionalProtocol {
-	var isNil: Bool { get }
-	var stringValue: String { get }
-}
-
-extension Optional: OptionalProtocol {
-	var isNil: Bool { self == nil }
-	var stringValue: String {
-		switch self {
-		case .some(let wrapped as CustomStringConvertible): return wrapped.description
-		case .some(let wrapped as [CustomStringConvertible]): return wrapped.map { $0.description }.joined(separator: ",")
-		case .some(let wrapped as String): return wrapped
-		default: return ""
 		}
 	}
 }

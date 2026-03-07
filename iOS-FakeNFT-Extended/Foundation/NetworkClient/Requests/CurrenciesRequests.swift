@@ -7,24 +7,47 @@
 
 import Foundation
 
-struct GetCurrenciesRequest: NetworkRequest {
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/currencies")
+struct GetCurrenciesRequest: NetworkRequestProtocol {
+	let payload: RequestPayload
+	
+	let config: AppConfiguration
+	var dto: (any Encodable)? { payload }
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.getCurrencyProd
+		case .debug:
+			.getCurrencyDebug
+		}
 	}
 }
 
-struct GetCurrencyByIDRequest: NetworkRequest {
+struct GetCurrencyByIDRequest: NetworkRequestProtocol {
 	let id: String
 	
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/currencies/\(id)")
+	let config: AppConfiguration
+	var dto: (any Encodable)? { RequestPayload(filterID: id) }
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.getCurrencyProd
+		case .debug:
+			.getCurrencyDebug
+		}
 	}
 }
 
-struct SetCurrencyByIDRequest: NetworkRequest {
+struct SetCurrencyByIDRequest: NetworkRequestProtocol {
 	let id: String
 	
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/orders/1/payment/\(id)")
+	let config: AppConfiguration
+	var dto: (any Encodable)? { RequestPayload(filterID: id) }
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.setPaymentCurrencyProd
+		case .debug:
+			.setPaymentCurrencyDebug
+		}
 	}
 }

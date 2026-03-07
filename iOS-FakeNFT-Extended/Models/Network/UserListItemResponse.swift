@@ -7,13 +7,19 @@
 
 import Foundation
 
-struct UserListItemResponse {
+struct UserListResponse: Codable, Identifiable {
+	let itemsIDs: [String]
+	let page: Int
+	let id: String
+}
+
+struct UserListItemResponse: RequestParsable {
 	let name: String
 	let avatarURLString: String
 	let description: String?
 	let websiteURLString: String
 	let nftsIDs: [String]
-	let rating: String
+	let rating: Decimal
 	let id: String
 	
 	init(
@@ -22,7 +28,7 @@ struct UserListItemResponse {
 		description: String? = nil,
 		websiteURLString: String = "",
 		nftsIDs: [String] = [],
-		rating: String = "",
+		rating: Decimal = 5,
 		id: String = ""
 	) {
 		self.name = name
@@ -35,13 +41,7 @@ struct UserListItemResponse {
 	}
 }
 
-extension UserListItemResponse: Decodable, Identifiable, Hashable {
-	enum CodingKeys: String, CodingKey {
-		case name, description, rating, id
-		case avatarURLString = "avatar"
-		case websiteURLString = "website"
-		case nftsIDs = "nfts"
-	}
+extension UserListItemResponse: Hashable {
 	
 	static var mock: Self {
 		.init(
@@ -65,30 +65,43 @@ extension UserListItemResponse: Decodable, Identifiable, Hashable {
 				"de7c0518-6379-443b-a4be-81f5a7655f48",
 				"82570704-14ac-4679-9436-050f4a32a8a0"
 			],
-			rating: String((1...5).randomElement() ?? 1),
+			rating: Decimal((1...5).randomElement() ?? 1),
 			id: UUID().uuidString
 		)
 	}
 }
 
 extension UserListItemResponse {
-	init(from payload: ProfilePayload) {
-		name = payload.name ?? ""
-		avatarURLString = payload.avatar ?? ""
-		description = payload.description ?? ""
-		websiteURLString = payload.website ?? ""
-		nftsIDs = []
-		rating = ""
-		id = UUID().uuidString
+	enum SortingKeys: String {
+		case nameAsc, nameDesc
+		case nftsIDsCountAsc, nftsIDsCountDesc
+		case ratingAsc, ratingDesc
+		case id
 	}
 	
-	init(from model: ProfileContainerModel) {
-		name = model.name ?? ""
-		avatarURLString = model.avatarURLString ?? ""
-		description = model.description
-		websiteURLString = model.websiteURLString ?? ""
-		nftsIDs = []
-		rating = ""
-		id = UUID().uuidString
+	static func sort(items: [UserListItemResponse], by query: String) -> [UserListItemResponse] {
+		guard let key = SortingKeys(rawValue: query) else { return items }
+		
+		return items.sorted { lhs, rhs in
+			switch key {
+			case .nameAsc:
+				lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+			case .nameDesc:
+				lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedDescending
+				
+			case .nftsIDsCountAsc:
+				lhs.nftsIDs.count < rhs.nftsIDs.count
+			case .nftsIDsCountDesc:
+				lhs.nftsIDs.count > rhs.nftsIDs.count
+				
+			case .ratingAsc:
+				lhs.rating < rhs.rating
+			case .ratingDesc:
+				lhs.rating > rhs.rating
+				
+			case .id:
+				lhs.id < rhs.id
+			}
+		}
 	}
 }

@@ -5,12 +5,24 @@
 //  Created by Superior Warden on 05.12.2025.
 //
 
-struct ProfileResponse: Decodable {
+struct ProfileResponse: Codable, Identifiable, Equatable {
 	let name: String
-	let avatar: String
+	let avatarURLString: String
 	let description: String
-	let website: String
-	let nfts: [String]
-	let likes: [String]
+	let websiteURLString: String
 	let id: String
+	
+	init(
+		name: String = "",
+		avatarURLString: String = "",
+		description: String = "",
+		websiteURLString: String = "",
+		id: String = ""
+	) {
+		self.name = name
+		self.avatarURLString = avatarURLString
+		self.description = description
+		self.websiteURLString = websiteURLString
+		self.id = id
+	}
 }

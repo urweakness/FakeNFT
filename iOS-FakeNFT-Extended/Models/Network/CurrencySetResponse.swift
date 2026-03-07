@@ -6,14 +6,8 @@
 //
 
 
-struct CurrencySetResponse: Decodable {
-	let isSuccess: Bool
+struct CurrencySetResponse: Codable, Identifiable {
 	let orderId: String
 	let currencyShortName: String
-	
-	enum CodingKeys: String, CodingKey {
-		case isSuccess = "success"
-		case orderId
-		case currencyShortName = "id"
-	}
+	let id: String
 }

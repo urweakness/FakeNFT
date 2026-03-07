@@ -7,18 +7,32 @@
 
 import Foundation
 
-struct GetUsersRequest: NetworkRequest {
-	let page: Int
-	let sortOption: StatisticsSortActionsViewModifier.SortOption
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/users?page=\(page)&size=9&sortBy=\(sortOption.parameter)")
+struct GetUsersRequest: NetworkRequestProtocol {
+	let payload: RequestPayload
+	let config: AppConfiguration
+	
+	var dto: (any Encodable)? { payload }
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.getUserProd
+		case .debug:
+			.getUserDebug
+		}
 	}
 }
 
-struct GetUserByIDRequest: NetworkRequest {
+struct GetUserByIDRequest: NetworkRequestProtocol {
 	let id: String
+	let config: AppConfiguration
 	
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/users/\(id)")
+	var dto: (any Encodable)? { RequestPayload(filterID: id) }
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.getUserProd
+		case .debug:
+			.getUserDebug
+		}
 	}
 }

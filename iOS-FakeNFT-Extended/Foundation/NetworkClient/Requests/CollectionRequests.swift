@@ -7,16 +7,32 @@
 
 import Foundation
 
-struct GetCollectionRequest: NetworkRequest {
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/collections")
+struct GetCollectionsIDsRequest: NetworkRequestProtocol {
+	let payload: RequestPayload
+	
+	let config: AppConfiguration
+	var dto: (any Encodable)? { payload }
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.getCollectionProd
+		case .debug:
+			.getCollectionDebug
+		}
 	}
 }
 
-struct GetCollectionByIDRequest: NetworkRequest {
+struct GetCollectionByIDRequest: NetworkRequestProtocol {
 	let id: String
 	
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/collections/\(id)")
+	let config: AppConfiguration
+	var dto: (any Encodable)? { RequestPayload(filterID: id) }
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.getCollectionProd
+		case .debug:
+			.getCollectionDebug
+		}
 	}
 }

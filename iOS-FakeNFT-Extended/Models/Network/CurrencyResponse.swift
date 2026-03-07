@@ -7,23 +7,18 @@
 
 import Foundation
 
-struct CurrencyResponse: Codable, Hashable {
-	let title: String
-	let name: String
-	let image: String
+struct CurrencyResponse: RequestParsable, Hashable {
+	let fullName: String
+	let shortName: String
+	let imageURLString: String
 	let id: String
 	
 	static var mock: Self {
 		.init(
-			title: "Bitcoin",
-			name: "BTC",
-			image: "https://code.s3.yandex.net/Mobile/iOS/Currencies/Bitcoin_(BTC).png",
-			id: "BTC"
+			fullName: "Bitcoin",
+			shortName: "BTC",
+			imageURLString: "https://code.s3.yandex.net/Mobile/iOS/Currencies/Bitcoin_(BTC).png",
+			id: UUID().uuidString
 		)
 	}
-}
-
-struct CurrencyContainer: Codable, Identifiable, Hashable {
-	let currency: CurrencyResponse
-	let id: String
 }

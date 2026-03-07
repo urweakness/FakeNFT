@@ -8,40 +8,45 @@
 
 import Foundation
 
-struct OrderPayload: Encodable {
-	let nfts: String?
+struct GetOrderRequest: NetworkRequestProtocol {
 	
-	init(nfts: [String]? = nil) {
-		self.nfts = nfts?.joined(separator: ",") ?? "null"
+	let config: AppConfiguration
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.getCartProd
+		case .debug:
+			.getCartDebug
+		}
 	}
 }
 
-struct PayPayload: Encodable {
-	let nfts: String?
-}
-
-struct PayRequest: NetworkRequest {
-	let payload: PayPayload
+struct PostNFTIDToOrderRequest: NetworkRequestProtocol {
+	let id: String
 	
-	var httpMethod: HttpMethod = .POST
-	var dto: (any Encodable)? { payload }
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/orders/1")
+	let config: AppConfiguration
+	var dto: (any Encodable)? { RequestPayload(filterID: id) }
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.addOrderNFTIDProd
+		case .debug:
+			.addOrderNFTIDDebug
+		}
 	}
 }
 
-struct PutOrderRequest: NetworkRequest {
-	let payload: OrderPayload
+struct RemoveNFTIDFromOrderRequest: NetworkRequestProtocol {
+	let id: String
 	
-	var httpMethod: HttpMethod = .PUT
-	var dto: (any Encodable)? { payload }
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/orders/1")
-	}
-}
-
-struct GetOrderRequest: NetworkRequest {
-	var endpoint: URL? {
-		URL(string: "\(RequestConstants.baseURL)/api/v1/orders/1")
+	let config: AppConfiguration
+	var dto: (any Encodable)? { RequestPayload(filterID: id) }
+	var endpoint: Endpoint {
+		switch config {
+		case .prod:
+			.removeOrderNFTIDProd
+		case .debug:
+			.removeOrderNFTIDDebug
+		}
 	}
 }

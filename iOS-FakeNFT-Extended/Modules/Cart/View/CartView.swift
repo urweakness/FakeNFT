@@ -14,18 +14,17 @@ struct CartView: View {
 	@StateObject private var debouncer = DebouncingViewModel()
 	@AppStorage(cartSortOptionKey) private var sortOption: CartSortActionsViewModifier.SortOption = .name
 	
+	private let onSubmmit: () -> Void
+	
 	init(
-		nftService: NFTServiceProtocol,
-		cartService: CartServiceProtocol,
+		service: CartDIContainerProtocol,
 		onSubmit: @escaping () -> Void
 	) {
 		_viewModel = .init(
-			initialValue: .init(
-				nftService: nftService,
-				cartService: cartService,
-				onSubmit: onSubmit
-			)
+			initialValue: .init(service: service)
 		)
+		
+		self.onSubmmit = onSubmit
 	}
 	
 	var body: some View {
@@ -47,17 +46,15 @@ struct CartView: View {
 			.overlay(content: emptyCartView)
 		}
 		.animation(Constants.defaultAnimation, value: viewModel.filteredKeys)
-		.toolbar(.hidden)
-		.task(priority: .userInitiated) {
-			await viewModel.performCartUpdateIfNeeded()
+		.task {
+			debouncer.onDebounce = viewModel.onDebounce
+			viewModel.setSortOption(sortOption, sortOption)
+			await viewModel.loadCart()
 		}
 		.onReceive(
 			NotificationCenter.default.publisher(for: .cartDidUpdate),
-			perform: viewModel.update
+			perform: viewModel.didUpdateCart
 		)
-		.task(priority: .userInitiated) {
-			await viewModel.performCartUpdateIfNeeded()
-		}
 		.onChange(of: sortOption, viewModel.setSortOption)
 		.safeAreaTopBackground()
 		.applyCartSort(
@@ -69,18 +66,12 @@ struct CartView: View {
 		.allowsHitTesting(!viewModel.removalApproveAlertIsPresented)
 		.blur(radius: viewModel.removalApproveAlertIsPresented ? 40 : 0)
 		.overlay(content: removalApproveContent)
-		.toolbar(.hidden)
-		.applyRepeatableAlert(
-			isPresented: $viewModel.dataLoadingErrorIsPresented,
-			message: .cantGetData,
-			didTapRepeat: viewModel.reloadCart
-		)
+//		.applyRepeatableAlert(
+//			isPresented: $viewModel.dataLoadingErrorIsPresented,
+//			message: .cantGetData,
+//			didTapRepeat: viewModel.reloadCart
+//		)
 		.onDisappear(perform: viewModel.viewDidDissappear)
-		.onAppear {
-			debouncer.onDebounce = viewModel.onDebounce
-			viewModel.setSortOption(sortOption, sortOption)
-			viewModel.reloadCart()
-		}
 	}
 }
 
@@ -98,7 +89,7 @@ private extension CartView {
 		CartBottomToolbar(
 			nftCount: viewModel.nfts.count,
 			costLabel: viewModel.cartCostLabel,
-			performPayment: viewModel.onSubmmit,
+			performPayment: onSubmmit,
 			isLoaded: viewModel.isLoaded
 		)
 	}
@@ -144,43 +135,18 @@ private extension View {
 // MARK: - Preview
 #if DEBUG
 #Preview {
-	@Previewable let api = ObservedNetworkClient()
-	lazy var orderService = NFTsIDsService(
-		api: api,
-		kind: .order
-	)
-	
-	lazy var nftService = NFTService(
-		favouritesService: NFTsIDsService(
-			api: api,
-			kind: .favorites
-		),
-		orderService: orderService,
-		loadNFT: api.getNFT
-	)
-	
+	@Previewable let service = AppContainer.debugMock.makeCartDIContainer()
 	NavigationStack {
 		CartView(
-			nftService: NFTService(
-				favouritesService: NFTsIDsService(
-					api: api,
-					kind: .favorites
-				),
-				orderService: orderService,
-				loadNFT: api.getNFT
-			),
-			cartService: CartService(
-				orderService: orderService,
-				api: api
-			),
+			service: service,
 			onSubmit: {}
 		)
-		.task(priority: .userInitiated) {
-			do {
-				let loaded = try await api.getOrder().nftsIDs
-				await nftService.orderService.replace(withLoaded: loaded)
-			} catch { print(error.localizedDescription) }
-		}
+//		.task(priority: .userInitiated) {
+//			do {
+//				let loaded = try await api.getOrder().nftsIDs
+//				await nftService..replace(withLoaded: loaded)
+//			} catch { print(error.localizedDescription) }
+//		}
 	}
 }
 #endif

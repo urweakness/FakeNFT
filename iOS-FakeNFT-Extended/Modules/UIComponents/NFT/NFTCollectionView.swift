@@ -7,6 +7,8 @@
 
 import SwiftUI
 
+#warning("TODO: make uni view (используем для добавления во вью как контейнер)")
+
 struct NFTCollectionView: View {
 	@StateObject private var debouncingViewModel = DebouncingViewModel()
 	@StateObject private var viewModel: NFTCollectionViewModel
@@ -20,9 +22,7 @@ struct NFTCollectionView: View {
 		isFromCollection: Bool = false,
 		authorID: String = "",
 		collectionID: String = "",
-		nftService: NFTServiceProtocol,
-		loadAuthor: @escaping @Sendable (String) async throws -> UserListItemResponse = { _ in .mock },
-		loadCollection: @escaping @Sendable (String) async throws -> NFTCollectionItemResponse = { _ in .mock1 },
+		service: NFTManagableDIProtocol,
 		didTapDetail: @escaping (NFTModelContainer, [Dictionary<String, NFTModelContainer?>.Element]) -> Void = { _, _ in },
 		hidesToolbar: Bool = false
 	) {
@@ -30,9 +30,7 @@ struct NFTCollectionView: View {
 		
 		_viewModel = .init(
 			wrappedValue: .init(
-				loadAuthor: loadAuthor,
-				loadCollection: loadCollection,
-				nftService: nftService,
+				service: service,
 				initialNFTsIDs: initialNFTsIDs,
 				isFromCollection: isFromCollection,
 				collectionID: collectionID.isEmpty ? nil : collectionID,
@@ -247,8 +245,7 @@ fileprivate extension View {
 					"82570704-14ac-4679-9436-050f4a32a8a0"
 				],
 				authorID: "ab33768d-02ac-4f45-9890-7acf503bde54",
-				nftService: NFTService.mock,
-				loadAuthor: ObservedNetworkClient().getUser,
+				service: AppContainer.debugMock.makeNFTManagerDIContainer(),
 				didTapDetail: {_, _ in}
 			)
 		}

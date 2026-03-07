@@ -16,16 +16,12 @@ struct MyNFTView: View {
 	@AppStorage(myNFTSortOptionKey) private var sortOption: ProfileSortActionsViewModifier.SortOption = .name
     
 	init(
-		favoritesService: NFTsIDsServiceProtocol,
-		loadNFT: @escaping @Sendable (String) async throws -> NFTResponse,
-		loadPurchasedNFTs: @escaping @Sendable () async -> Set<String>,
+		service: NFTManagableDIProtocol,
 		initialNFTsIDs: Set<String>
 	) {
 		_viewModel = State(
 			initialValue: .init(
-				favouritesService: favoritesService,
-				loadNFT: loadNFT,
-				loadPurchasedNFTs: loadPurchasedNFTs,
+				service: service,
 				initialNFTsIDs: initialNFTsIDs
 			)
 		)
@@ -73,7 +69,7 @@ struct MyNFTView: View {
 			.overlay {
 				ZStack {
 					if viewModel.isLoading {
-						LoadingView(loadingState: .fetching)
+						LoadingView(loadingState: .loading)
 							.transition(.scale.combined(with: .opacity))
 					}
 				}
@@ -121,9 +117,7 @@ struct MyNFTView: View {
 #if DEBUG
 #Preview {
 	MyNFTView(
-		favoritesService: NFTsIDsService(api: .mock, kind: .favorites),
-		loadNFT: { _ in .mock },
-		loadPurchasedNFTs: { [] },
+		service: AppContainer.debugMock.makeNFTManagerDIContainer(),
 		initialNFTsIDs: []
 	)
 }

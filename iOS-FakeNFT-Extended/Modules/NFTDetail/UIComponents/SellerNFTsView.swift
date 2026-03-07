@@ -28,8 +28,7 @@ struct SellerNFTsView: View, @MainActor Equatable {
 		authorCollection: [Dictionary<String, NFTModelContainer?>.Element],
 		didTapDetail: @escaping (NFTModelContainer) -> Void,
 		excludingNFTID: String,
-		nftService: NFTServiceProtocol,
-		loadAuthor: @escaping (String) async throws -> UserListItemResponse
+		service: NFTDetailDIContainerProtocol
 	) {
 		self.didTapDetail = didTapDetail
 		
@@ -38,8 +37,7 @@ struct SellerNFTsView: View, @MainActor Equatable {
 				authorID: authorID,
 				authorCollection: authorCollection,
 				excludingNFTID: excludingNFTID,
-				nftService: nftService,
-				loadAuthor: loadAuthor
+				service: service
 			)
 		)
 	}
@@ -116,8 +114,6 @@ fileprivate let nfts = {
 	.map { (key: $0.id, value: $0) }
 }()
 #Preview {
-	@Previewable let api = ObservedNetworkClient()
-	
 	@Previewable @State var path: [Page] = [
 		.nftDetail(
 			model: .mock,
@@ -133,6 +129,8 @@ fileprivate let nfts = {
 	lazy var authorID: String = {
 		isEmptyAuthorNFTs ? "ef96b1c3-c495-4de5-b20f-1c1e73122b7d" :  "ab33768d-02ac-4f45-9890-7acf503bde54"
 	}()
+	
+	let service = AppContainer.debugMock.makeNFTDetailDIContainer()
 	
 	NavigationStack(path: $path) {
 		ZStack {
@@ -151,13 +149,12 @@ fileprivate let nfts = {
 						)
 				},
 				excludingNFTID: excludingNFTID,
-				nftService: NFTService.mock,
-				loadAuthor: api.getUser
+				service: service
 			)
 		}
 		.task(priority: .userInitiated) {
 			do {
-				excludingNFTID = try await api.getUser(by: authorID).nftsIDs.first ?? ""
+				excludingNFTID = try await service.provider.getUser(id: authorID).nftsIDs.first ?? ""
 			} catch { print(error.localizedDescription) }
 		}
 	}

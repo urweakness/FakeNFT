@@ -9,6 +9,7 @@ import SwiftUI
 
 private struct NFTButtonStyle: ButtonStyle {
 	let filled: Bool
+	let clipped: Bool
 	
 	@Environment(\.isEnabled) private var isEnabled: Bool
 	@Environment(\.colorScheme) private var theme
@@ -17,29 +18,15 @@ private struct NFTButtonStyle: ButtonStyle {
 		configuration.label
 			.padding(10)
 			.font(.regular15)
-			.foregroundStyle(filled ? .ypWhite : .ypBlack)
-			.frame(maxWidth: .infinity)
+			.foregroundStyle(filled ? .ypWhite : .cyan)
+			.frame(maxWidth: clipped ? nil : .infinity)
 			.background(
-				RoundedRectangle(cornerRadius: 16)
-					.fill(filled ? Color.ypBlack : Color.clear)
-					.stroke(Color.ypBlack, lineWidth: 1)
-					.stroke(
-						LinearGradient(
-							stops: [
-								.init(color: .teal, location: 0),
-								.init(color: .clear, location: 0.3),
-								.init(color: .clear, location: 0.5),
-								.init(color: .clear, location: 0.7),
-								.init(color: .purple, location: 1),
-							],
-							startPoint: .topLeading,
-							endPoint: .bottomTrailing
-						),
-						lineWidth: filled ? 1 : 0.3
-					)
+				Capsule()
+					.fill(filled ? Color.cyan : Color.clear)
+					.stroke(.cyan, lineWidth: 1)
 			)
 			.background(
-				RoundedRectangle(cornerRadius: 16)
+				Capsule()
 					.fill(.ypWhite)
 			)
 			.opacity(configuration.isPressed ? 0.5 : 1)
@@ -61,9 +48,9 @@ private struct NFTButtonStyle: ButtonStyle {
 
 // MARK: - View Helpers
 extension View {
-	func nftButtonStyle(filled: Bool = false) -> some View {
+	func nftButtonStyle(filled: Bool = false, clipped: Bool = false) -> some View {
 		self
-			.buttonStyle(NFTButtonStyle(filled: filled))
+			.buttonStyle(NFTButtonStyle(filled: filled, clipped: clipped))
 	}
 }
 

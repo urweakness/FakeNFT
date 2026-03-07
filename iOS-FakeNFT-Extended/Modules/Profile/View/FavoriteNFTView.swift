@@ -12,7 +12,7 @@ struct FavoriteNFTView: View {
     @State private var viewModel: FavoriteNFTViewModel
 	@StateObject private var debouncer = DebouncingViewModel()
     
-	init(service: NFTServiceProtocol, initialNFTsIDs: Set<String>) {
+	init(service: NFTManagableDIProtocol, initialNFTsIDs: Set<String>) {
 		_viewModel = State(
 			initialValue: FavoriteNFTViewModel(
 				service: service,
@@ -68,7 +68,7 @@ struct FavoriteNFTView: View {
 			.overlay {
 				ZStack {
 					if viewModel.isLoading {
-						LoadingView(loadingState: .fetching)
+						LoadingView(loadingState: .loading)
 							.transition(.scale.combined(with: .opacity))
 					}
 				}

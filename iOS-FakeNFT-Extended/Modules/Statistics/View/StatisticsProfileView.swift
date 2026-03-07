@@ -13,11 +13,10 @@ struct StatisticsProfileView: View {
 	private let nftsIDsCount: Int
 	
 	init(
-		api: ObservedNetworkClient,
 		push: @escaping (Page) -> Void,
 		model: UserListItemResponse
 	) {
-		_viewModel = .init(initialValue: .init(api: api, model: model, push: push))
+		_viewModel = .init(initialValue: .init(model: model, push: push))
 		nftsIDsCount = model.nftsIDs.count
 	}
 	
@@ -53,7 +52,6 @@ struct StatisticsProfileView: View {
 #if DEBUG
 #Preview {
 	StatisticsProfileView(
-		api: .mock,
 		push: {_ in},
 		model: .mock
 	)

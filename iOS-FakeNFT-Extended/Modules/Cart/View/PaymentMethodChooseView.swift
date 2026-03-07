@@ -8,18 +8,15 @@
 import SwiftUI
 
 struct PaymentMethodChooseView: View {
-	
 	@State private var viewModel: PaymentMethodChooseViewModel
 	
 	init(
-		currenciesService: CurrenciesServiceProtocol,
-		cartService: CartServiceProtocol,
+		service: PaymentDIContainerProtocol,
 		onComplete: @escaping () -> Void
 	) {
 		_viewModel = .init(
 			initialValue: .init(
-				currenciesService: currenciesService,
-				cartService: cartService,
+				service: service,
 				onComplete: onComplete
 			)
 		)
@@ -53,7 +50,7 @@ struct PaymentMethodChooseView: View {
 		}
 		.onReceive(
 			NotificationCenter.default.publisher(for: .currenciesDidUpdate),
-			perform: viewModel.updatePaymentMethods
+			perform: viewModel.didUpdateCurrencies
 		)
 		.toolbar {
 			ToolbarItem(placement: .title) {
@@ -79,7 +76,7 @@ struct PaymentMethodChooseView: View {
 				) {
 					ForEach(viewModel.currencies, id: \.id) { model in
 						PaymentMethodChooseCell(
-							currency: model.currency,
+							currency: model,
 							selected: viewModel.selectedCurrency == model
 						)
 						.onTapGesture {
@@ -112,18 +109,9 @@ struct PaymentMethodChooseView: View {
 
 #if DEBUG
 #Preview {
-	@Previewable let api = ObservedNetworkClient()
-	
 	NavigationStack {
 		PaymentMethodChooseView(
-			currenciesService: CurrenciesService(api: api),
-			cartService: CartService(
-				orderService: NFTsIDsService(
-					api: api,
-					kind: .order
-				),
-				api: api
-			),
+			service: AppContainer.debugMock.makePaymentDIContainer(),
 			onComplete: {}
 		)
 	}

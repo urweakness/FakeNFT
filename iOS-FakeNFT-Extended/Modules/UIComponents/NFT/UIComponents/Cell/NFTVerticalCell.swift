@@ -19,6 +19,21 @@ struct NFTVerticalCell: View, @MainActor Equatable {
 	let didTapDetail: (NFTModelContainer) -> Void
 	let likeAction: () -> Void
 	let cartAction: () -> Void
+	let columnsCount: Int
+	
+	init(
+		model: NFTModelContainer?,
+		didTapDetail: @escaping (NFTModelContainer) -> Void,
+		likeAction: @escaping () -> Void,
+		cartAction: @escaping () -> Void,
+		columnsCount: Int = 3
+	) {
+		self.model = model
+		self.didTapDetail = didTapDetail
+		self.likeAction = likeAction
+		self.cartAction = cartAction
+		self.columnsCount = columnsCount
+	}
 	
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
@@ -30,22 +45,23 @@ struct NFTVerticalCell: View, @MainActor Equatable {
 			)
 			.id(model?.isFavorite)
 			
-			RatingPreview(rating: model?.nft.rating)
+			RatingPreview(rating: model?.nft.rating.toUInt8OrNil)
 			
-			HStack {
-				VStack(alignment: .leading, spacing: 4) {
-					nameLabel
-					costLabel
+			if columnsCount <= 3 {
+				HStack {
+					VStack(alignment: .leading, spacing: 4) {
+						nameLabel
+						costLabel
+					}
+					Spacer()
+					cartButton
 				}
-				Spacer()
-				cartButton
 			}
 		}
 		.onTapGesture {
-			if let model {
-				HapticPerfromer.shared.play(.impact(.soft))
-				didTapDetail(model)
-			}
+			guard let model else { return }
+			HapticPerfromer.shared.play(.impact(.soft))
+			didTapDetail(model)
 		}
 	}
 	
@@ -54,14 +70,17 @@ struct NFTVerticalCell: View, @MainActor Equatable {
 			.foregroundStyle(.ypBlack)
 			.lineLimit(Constants.nftNameLineLimit)
 			.truncationMode(.tail)
-			.font(.bold17)
+			.font(columnsCount >= 3 ? .bold17 : .bold32)
 			.applySkeleton(model)
 	}
 	
 	private var costLabel: some View {
 		Text(formatterPriceString)
 			.foregroundStyle(.ypBlack)
-			.font(.medium10)
+			.font(
+				columnsCount >= 3 ? .medium10 :
+						.system(size: 20, weight: .medium, design: .rounded)
+			)
 			.applySkeleton(model)
 	}
 	
@@ -94,11 +113,10 @@ struct NFTVerticalCell: View, @MainActor Equatable {
 
 #if DEBUG
 #Preview {
-	@Previewable let columns = [
-		GridItem(.flexible(), spacing: 9, alignment: .top),
-		GridItem(.flexible(), spacing: 9, alignment: .top),
-		GridItem(.flexible(), spacing: 9, alignment: .top)
-	]
+	@Previewable @State var columns = Array(
+		repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+		count: 3
+	)
 	
 	ScrollView(.vertical){
 		LazyVGrid(
@@ -106,16 +124,70 @@ struct NFTVerticalCell: View, @MainActor Equatable {
 			alignment: .center,
 			spacing: 28
 		) {
-			ForEach(0..<10) { _ in
+			ForEach(0..<10) { id in
 				NFTVerticalCell(
-					model: .badImageURLMock,
+					model: [.mock, .badImageURLMock].randomElement()!,
 					didTapDetail: {_ in},
 					likeAction: {},
-					cartAction: {}
+					cartAction: {},
+					columnsCount: columns.count
 				)
 			}
 		}
 		.padding(.horizontal)
+	}
+	.scrollIndicators(.hidden)
+	.scrollContentBackground(.hidden)
+	.safeAreaInset(edge: .top) {
+		HStack {
+			Spacer()
+			
+			Menu("", systemImage: "rectangle.3.group.fill") {
+				Button {
+					withAnimation(.easeInOut(duration: 0.1)) {
+						columns = Array(
+							repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+							count: 4
+						)
+					}
+				} label: {
+					Text("4xX")
+				}
+				
+				Button {
+					withAnimation(.easeInOut(duration: 0.1)) {
+						columns = Array(
+							repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+							count: 3
+						)
+					}
+				} label: {
+					Text("3xX")
+				}
+				
+				Button {
+					withAnimation(.easeInOut(duration: 0.1)) {
+						columns = Array(
+							repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+							count: 2
+						)
+					}
+				} label: {
+					Text("2xX")
+				}
+				
+				Button {
+					withAnimation(.easeInOut(duration: 0.1)) {
+						columns = Array(
+							repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+							count: 1
+						)
+					}
+				} label: {
+					Text("1xX")
+				}
+			}
+		}
 	}
 }
 #endif

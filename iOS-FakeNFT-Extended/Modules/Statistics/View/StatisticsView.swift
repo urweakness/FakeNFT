@@ -15,12 +15,12 @@ struct StatisticsView: View {
 	@AppStorage(statisticsSortOptionKey) private var sortOption: StatisticsSortActionsViewModifier.SortOption = .rate
 	
 	init(
-		api: ObservedNetworkClient,
+		service: StatisticsDIContainerProtocol,
 		push: @escaping (Page) -> Void
 	) {
 		_viewModel = .init(
 			initialValue: .init(
-				api: api,
+				service: service,
 				push: push
 			)
 		)
@@ -34,27 +34,27 @@ struct StatisticsView: View {
 		ZStack(alignment: .top) {
 			Color.ypWhite.ignoresSafeArea()
 			
-			List(viewModel.visibleUsers, id: \.id) { user in
+			let visibleKeys = viewModel.data.state.withLock(\.visibleKeys)
+			List(visibleKeys, id: \.self) { key in
+				let user = viewModel.data.state.withLock { $0.list[key] } ?? nil
+				
 				UserListCell(model: user)
-					.onAppear {
-						if user == viewModel.visibleUsers.last {
-							Task(name: user.id, priority: .userInitiated) {
-								await viewModel.loadNextUsersPage()
-							}
+					.task(id: key) {
+						if key == visibleKeys.last {
+							await viewModel.loadNextUsersPage()
 						}
 					}
 					.onTapGesture { viewModel.didTapUserCell(for: user) }
 					.listCellModifiers()
-					.id(user.id)
 			}
-			.animation(.default, value: viewModel.visibleUsers)
+			.animation(.default, value: visibleKeys)
 			.refreshable {
 				await viewModel.resetUsers()
 			}
 			.listModifiers()
 			.overlay(content: loadingView)
 		}
-		.task(priority: .userInitiated) {
+		.task {
 			await viewModel.loadNextUsersPage(onAppear: true)
 		}
 		.toolbar(.hidden)
@@ -83,7 +83,7 @@ struct StatisticsView: View {
 	}
 	
 	private func loadingView() -> some View {
-		LoadingView(loadingState: viewModel.loadingState)
+		LoadingView(loadingState: viewModel.isLoading ? .loading : .idle)
 	}
 }
 
@@ -110,13 +110,8 @@ private extension View {
 
 #if DEBUG
 #Preview {
-	@Previewable let obsAPI: ObservedNetworkClient = {
-		let api = DefaultNetworkClient()
-		return .init(api: api)
-	}()
-	
 	StatisticsView(
-		api: .mock,
+		service: AppContainer.debugMock.makeStatisticsDIContainer(),
 		push: {_ in}
 	)
 }

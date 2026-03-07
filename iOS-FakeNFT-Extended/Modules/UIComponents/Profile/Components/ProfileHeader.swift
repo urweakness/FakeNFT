@@ -13,11 +13,11 @@ struct ProfileHeader: View {
 	let name: String
 	let imageURLString: String
 	let about: String?
-	let rating: String
+	let rating: Decimal
 	
 	private let imageSize: CGFloat = 70
 	
-	init(name: String, imageURLString: String, about: String?, rating: String = "") {
+	init(name: String, imageURLString: String, about: String?, rating: Decimal = -1) {
 		self.name = name
 		self.imageURLString = imageURLString
 		self.about = about
@@ -59,8 +59,8 @@ struct ProfileHeader: View {
 						.font(.bold22)
 						.applySkeleton(name.isEmpty ? nil : "")
 					
-					if !rating.isEmpty {
-						RatingPreview(rating: Int(rating) ?? 0)
+					if let rating = rating.toUInt8OrNil {
+						RatingPreview(rating: rating)
 							.scaleEffect(1.3, anchor: .leading)
 							.frame(height: 24)
 					}
@@ -81,5 +81,17 @@ struct ProfileHeader: View {
 			.font(.regular13)
 		}
 		.padding(.horizontal, 16)
+	}
+}
+
+#warning("TODO: Move to extension")
+extension Decimal {
+	var toUInt8OrNil: UInt8? {
+		let doubleValue = (self as NSDecimalNumber).doubleValue
+		// Проверяем, входит ли число в диапазон 0...255 и не является ли оно дробным (по желанию)
+		guard doubleValue >= 0 && doubleValue <= Double(UInt8.max) else {
+			return nil
+		}
+		return UInt8(doubleValue)
 	}
 }

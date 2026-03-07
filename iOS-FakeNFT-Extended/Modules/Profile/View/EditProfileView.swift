@@ -13,13 +13,15 @@ struct EditProfileView: View {
     @State private var viewModel: EditProfileViewModel
 
     init(
-		profile: ProfilePayload,
-        profileService: ProfileServiceProtocol,
+		profile: ProfileResponse,
+		service: ProfileDIContainerProtocol,
         onCancel: @escaping () -> Void
     ) {
-        _viewModel = State(initialValue: EditProfileViewModel(
-            profile: profile,
-            profileService: profileService)
+        _viewModel = State(initialValue:
+			.init(
+				profile: profile,
+				service: service
+			)
         )
         self.onCancel = onCancel
     }

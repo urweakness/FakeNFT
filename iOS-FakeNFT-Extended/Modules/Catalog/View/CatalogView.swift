@@ -6,8 +6,9 @@
 //
 
 import SwiftUI
+import Metal
 
-fileprivate let mockData: [NFTCollectionItemResponse] = [.mock1, .mock2, .mock3, .mock1, .mock2, .mock3]
+fileprivate let mockData: [CatalogCollectionItemResponse] = [.mock1, .mock2, .mock3, .mock1, .mock2, .mock3]
 
 struct CatalogView: View {
 	private static let catalogSortOptionKey: String = "catalogSortOptionKey"
@@ -17,12 +18,12 @@ struct CatalogView: View {
 	@AppStorage(catalogSortOptionKey) private var sortOption: CatalogSortActionsViewModifier.SortOption = .name
 	
 	init(
-		api: ObservedNetworkClient,
+		service: CatalogDIContainerProtocol,
 		push: @escaping (Page) -> Void
 	) {
 		_viewModel = .init(
 			initialValue: .init(
-				api: api,
+				service: service,
 				push: push
 			)
 		)
@@ -32,28 +33,44 @@ struct CatalogView: View {
 		ZStack {
 			Color.ypWhite.ignoresSafeArea()
 			
-			List {
-				let data = viewModel.visibleCollections
-				ForEach(data.isEmpty ? mockData : data, id: \.id) { item in
-					CatalogCollectionCell(model: item, isMock: data.isEmpty)
-						.onTapGesture {
-							viewModel.didSelectItem(item)
-						}
-						.listRowInsets(.init())
-						.listRowSeparator(.hidden)
-						.listRowBackground(Color.clear)
+			ScrollView(.vertical) {
+				LazyVStack(spacing: 16) {
+					ForEach(viewModel.filteredKeys, id: \.self) { key in
+						let item = viewModel.items[key] ?? nil
+						
+						CatalogCollectionCell(model: item)
+							.equatable()
+							.onTapGesture {
+								viewModel.didSelectItem(item)
+							}
+							.scrollTransition(
+								.interactive.animation(.bouncy)
+							) { content, phase in
+								let value = phase.value
+								let shown = phase.isIdentity
+								
+								return content
+									.scaleEffect(shown ? 1 : 0.9, anchor: value > 0 ? .top : .bottom)
+									.offset(y: shown ? 1 : 20 * value)
+							}
+					}
 				}
+				.scrollTargetLayout()
+				.animation(
+					Constants.defaultAnimation,
+					value: viewModel.filteredKeys
+				)
 			}
-			.animation(
-				Constants.defaultAnimation,
-				value: viewModel.visibleCollections
-			)
-			.listRowSpacing(8)
-			.listStyle(.plain)
+			.contentMargins(.bottom, 16, for: .scrollContent)
 			.scrollContentBackground(.hidden)
 			.scrollIndicators(.hidden)
-			.safeAreaPadding(.top)
 			.scrollDismissesKeyboard(.interactively)
+			.overlay {
+				if viewModel.items.isEmpty {
+					EmptyContentView(type: .nfts)
+						.transition(.scale.combined(with: .opacity))
+				}
+			}
 		}
 		.onAppear {
 			deboucner.onDebounce = viewModel.onDebounce
@@ -77,14 +94,15 @@ struct CatalogView: View {
 				}
 			}
 		)
-		.toolbar(.hidden)
 		.onChange(of: sortOption) { viewModel.setSortOption(sortOption) }
 	}
 }
 
 #Preview {
+	@Previewable @State var presented = false
+	
 	CatalogView(
-		api: .mock,
+		service: AppContainer.debugMock.makeCatalogDIContainer(),
 		push: {_ in}
 	)
 }

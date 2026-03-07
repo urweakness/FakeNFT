@@ -56,8 +56,8 @@ struct NFTCartCellView: View {
 
 #if DEBUG
 #Preview {
-	@Previewable let api = ObservedNetworkClient()
 	@Previewable @State var nfts = [String : NFTModelContainer?]()
+	let service = AppContainer.debugMock.makeNFTManagerDIContainer()
 	
 	ZStack {
 		Color.ypWhite.ignoresSafeArea()
@@ -79,11 +79,17 @@ struct NFTCartCellView: View {
 		.animation(Constants.defaultAnimation, value: nfts)
 		.task(priority: .userInitiated) {
 			do {
-				let nftsIDs = try await api.getOrder().nftsIDs
+				let nftsIDs = try await service.provider.getCart().nftsIDs
 				nftsIDs.forEach { nfts[$0, default: nil] = nil }
 				for id in nftsIDs {
-					let nft = try await api.getNFT(by: id)
-					nfts[id] = .init(nft: nft, isFavorite: .random(), isInCart: .random())
+					let nft = try await service.provider.getNFT(id: id)
+					nfts[id] = .init(
+						nft: nft,
+						isFavorite: .random(),
+						isInCart: .random(),
+						isOwned: false
+					)
+					#warning("TODO: HARDCODE ISOWNED PARAM")
 				}
 			} catch { print(error.localizedDescription) }
 		}

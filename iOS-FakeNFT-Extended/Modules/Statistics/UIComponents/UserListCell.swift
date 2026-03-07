@@ -10,29 +10,32 @@ import SwiftUI
 fileprivate let profileImageSize: CGFloat = 36
 
 struct UserListCell: View, @MainActor Equatable {
-	let model: UserListItemResponse
+	let model: UserListItemResponse?
 	
 	static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.model.id == rhs.model.id
+		lhs.model?.id == rhs.model?.id
 	}
 	
 	var body: some View {
 		HStack(spacing: 12) {
-			AsyncImageView(urlString: model.avatarURLString)
+			AsyncImageView(urlString: model?.avatarURLString)
 			
 			Group {
 				VStack(alignment: .leading, spacing: 2) {
-					Text(model.name)
+					Text(model?.name ?? "Jhon Doe")
 						.foregroundStyle(.ypBlack)
 						.font(.bold22)
 						.lineLimit(Constants.statisticsAuthorCellNameLineLimit)
-					RatingPreview(rating: Int(model.rating) ?? 0)
+						.applySkeleton(model)
+					RatingPreview(rating: model?.rating.toUInt8OrNil ?? 0)
+						.applySkeleton(model)
 				}
 				Spacer()
 				
-				Text("\(model.nftsIDs.count)")
+				Text("\(model?.nftsIDs.count ?? 0)")
 					.foregroundStyle(.ypBlack)
 					.font(.bold22)
+					.applySkeleton(model)
 			}
 		}
 		.padding(.horizontal, 16)
@@ -66,26 +69,32 @@ fileprivate struct BackgroundView: View {
 
 
 fileprivate struct AsyncImageView: View {
-	let urlString: String
+	let urlString: String?
 	
 	var body: some View {
-		AsyncImageCached(urlString: urlString) { phase in
-			switch phase {
-			case .empty:
-				Color.ypLightGrey
-					.overlay {
-						ProgressView()
+		Group {
+			if let urlString {
+				AsyncImageCached(urlString: urlString) { phase in
+					switch phase {
+					case .empty:
+						Color.ypLightGrey
+							.overlay {
+								ProgressView()
+							}
+					case .loaded(let image):
+						Image(uiImage: image)
+							.resizable()
+							.scaledToFit()
+					case .error:
+						Image.profilePerson
+							.resizable()
+							.renderingMode(.template)
+							.foregroundStyle(.ypGrayUniversal)
+							.aspectRatio(contentMode: .fill)
 					}
-			case .loaded(let image):
-				Image(uiImage: image)
-					.resizable()
-					.scaledToFit()
-			case .error:
-				Image.profilePerson
-					.resizable()
-					.renderingMode(.template)
-					.foregroundStyle(.ypGrayUniversal)
-					.aspectRatio(contentMode: .fill)
+				}
+			} else {
+				LoadingShimmerPlaceholderView()
 			}
 		}
 		.frame(width: profileImageSize, height: profileImageSize)

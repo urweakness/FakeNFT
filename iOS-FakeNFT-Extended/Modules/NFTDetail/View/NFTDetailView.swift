@@ -11,8 +11,6 @@ fileprivate let scrollCoordinateSpace = "scroll"
 fileprivate let spacing: CGFloat = 24
 
 struct NFTDetailView: View {
-	private let nftService: NFTServiceProtocol
-	private let getUser: (String) async throws -> UserListItemResponse
 	private let backAction: () -> Void
 	
 	@State private var viewModel: NFTDetailViewModel
@@ -21,22 +19,18 @@ struct NFTDetailView: View {
 	
 	init(
 		model: NFTModelContainer,
-		nftService: NFTServiceProtocol,
-		currenciesService: CurrenciesServiceProtocol,
-		getUser: @escaping (String) async throws -> UserListItemResponse,
+		service: NFTDetailDIContainerProtocol,
 		authorID: String,
 		authorCollection: [Dictionary<String, NFTModelContainer?>.Element],
 		authorWebsiteURLString: String,
 		push: @escaping (Page) -> Void,
 		backAction: @escaping () -> Void
 	) {
-		self.getUser = getUser
-		self.nftService = nftService
 		self.backAction = backAction
 		
 		_viewModel = .init(
 			initialValue: .init(
-				currenciesService: currenciesService,
+				service: service,
 				model: model,
 				authorID: authorID,
 				authorCollection: authorCollection,
@@ -92,8 +86,7 @@ struct NFTDetailView: View {
 								authorCollection: viewModel.authorCollection,
 								didTapDetail: viewModel.didTapDetail,
 								excludingNFTID: viewModel.model.id,
-								nftService: nftService,
-								loadAuthor: getUser
+								service: viewModel.service
 							)
 						}
 						.transition(
@@ -182,27 +175,9 @@ struct NFTDetailView: View {
 	@Previewable let authorIDWithoutNFTs = "ef96b1c3-c495-4de5-b20f-1c1e73122b7d"
 	@Previewable let needsNFTs = true
 	
-	let api = ObservedNetworkClient()
-	lazy var orderService = NFTsIDsService(
-		api: api,
-		kind: .order
-	)
-	lazy var currenciesService = CurrenciesService(api: api)
-	
-	lazy var nftService = NFTService(
-		favouritesService: NFTsIDsService(
-			api: api,
-			kind: .favorites
-		),
-		orderService: orderService,
-		loadNFT: api.getNFT
-	)
-	
 	NFTDetailView(
 		model: .mock,
-		nftService: nftService,
-		currenciesService: currenciesService,
-		getUser: api.getUser,
+		service: AppContainer.debugMock.makeNFTDetailDIContainer(),
 		authorID: needsNFTs ? authorIDWithNFTs : authorIDWithoutNFTs,
 		authorCollection: nfts,
 		authorWebsiteURLString: "",

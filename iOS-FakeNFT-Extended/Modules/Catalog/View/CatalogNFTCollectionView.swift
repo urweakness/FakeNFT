@@ -10,27 +10,24 @@ import SwiftUI
 fileprivate let coverImageWidthHeightRatio: CGFloat = 0.75
 
 struct CatalogNFTCollectionView: View {
-	private let catalog: NFTCollectionItemResponse
-	private let nftService: NFTServiceProtocol
+	private let catalog: CatalogCollectionItemResponse
+	private let service: NFTManagableDIProtocol
 	private let performAuthorSite: (String) -> Void
 	private let backAction: () -> Void
-	private let loadCollection: @Sendable (String) async throws -> NFTCollectionItemResponse
 	
 	@State private var topToolbarIsVisible = false
 	@State private var bottomToolbarIsVisible = false
 	
 	init(
-		loadCollection: @escaping @Sendable (String) async throws -> NFTCollectionItemResponse,
 		backAction: @escaping () -> Void,
 		performAuthorSite: @escaping (String) -> Void,
-		catalog: NFTCollectionItemResponse,
-		nftService: NFTServiceProtocol
+		catalog: CatalogCollectionItemResponse,
+		service: NFTManagableDIProtocol
 	) {
 		self.catalog = catalog
 		self.performAuthorSite = performAuthorSite
-		self.nftService = nftService
+		self.service = service
 		self.backAction = backAction
-		self.loadCollection = loadCollection
 	}
 	
 	var body: some View {
@@ -50,18 +47,19 @@ struct CatalogNFTCollectionView: View {
 							performAuthorSite: performAuthorSite
 						)
 						
-						NFTCollectionView(
-							initialNFTsIDs: catalog.nftsIDs,
-							isFromCollection: true,
-							collectionID: catalog.id,
-							nftService: nftService,
-							loadCollection: loadCollection,
-							hidesToolbar: true
-						)
-						.scrollDisabled(true)
-						.safeAreaPadding(.bottom)
-						.padding(.bottom, 20)
-						.padding(.top, 24)
+						#warning("TODO: fix")
+//						NFTCollectionView(
+//							initialNFTsIDs: catalog.nftsIDs,
+//							isFromCollection: true,
+//							collectionID: catalog.id,
+//							nftService: nftService,
+//							loadCollection: loadCollection,
+//							hidesToolbar: true
+//						)
+//						.scrollDisabled(true)
+//						.safeAreaPadding(.bottom)
+//						.padding(.bottom, 20)
+//						.padding(.top, 24)
 					}
 				}
 				.scrollContentBackground(.hidden)
@@ -116,7 +114,7 @@ fileprivate struct CustomBackButton: View {
 
 
 fileprivate struct AboutCollectionView: View {
-	let catalog: NFTCollectionItemResponse
+	let catalog: CatalogCollectionItemResponse
 	let performAuthorSite: (String) -> Void
 	
 	var body: some View {
@@ -184,10 +182,64 @@ fileprivate struct CoverImageView: View {
 // MARK: - Preview
 #Preview {
 	CatalogNFTCollectionView(
-		loadCollection: ObservedNetworkClient().getCollection,
 		backAction: {},
 		performAuthorSite: {_ in},
 		catalog: .mock1,
-		nftService: NFTService.mock
+		service: AppContainer.debugMock.makeNFTManagerDIContainer()
 	)
+}
+
+
+
+struct _NFTCollectionView: View {
+	@State private var collection: [NFTModelContainer] = [
+		.mock,
+		.badImageURLMock,
+		.mock,
+		.badImageURLMock,
+		.mock,
+		.badImageURLMock,
+		.mock,
+		.badImageURLMock,
+		.mock,
+		.badImageURLMock,
+		.mock,
+		.badImageURLMock,
+	]
+	let didTapDetail: (NFTModelContainer) -> Void = { _ in }
+	let likeAction: () -> Void = {}
+	let cartAction: () -> Void = {}
+	
+	private let columns = Array(
+		repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+		count: 3
+	)
+	
+	var body: some View {
+		ScrollView(.vertical) {
+			LazyVGrid(
+				columns: columns,
+				alignment: .center,
+				spacing: 8
+			) {
+				ForEach(collection) { model in
+					NFTVerticalCell(
+						model: model,
+						didTapDetail: didTapDetail,
+						likeAction: likeAction,
+						cartAction: cartAction
+					)
+				}
+			}
+		}
+		.padding(.horizontal, 8)
+		.scrollContentBackground(.hidden)
+		.scrollIndicators(.hidden)
+		.scrollBounceBehavior(.basedOnSize, axes: .vertical)
+	}
+}
+
+#Preview {
+	_NFTCollectionView()
+		.background(.ypWhite)
 }

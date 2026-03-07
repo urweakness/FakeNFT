@@ -20,7 +20,7 @@ struct NFTCostView: View {
 					.applySkeleton(model)
 			}
 			
-			Text(String(format: "%.2f", model?.price ?? 99.99) + " ETH")
+			Text(priceString)
 				.foregroundStyle(.ypBlack)
 				.font(.regular13)
 				.bold()
@@ -39,4 +39,15 @@ struct NFTCostView: View {
         case .cart: .bold17
         }
     }
+	
+	private var priceString: String {
+		(model?.price ?? 99.99)
+			.formatted(
+				.currency(code: "ETH")
+				.precision(
+					.fractionLength(2)
+				)
+			)
+			.description
+	}
 }

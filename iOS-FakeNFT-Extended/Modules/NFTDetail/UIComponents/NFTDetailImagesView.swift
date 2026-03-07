@@ -125,7 +125,7 @@ private extension NFTDetailImagesView {
 		case .failure:
 			.error
 		default:
-			.fetching
+			.loading
 		}
 	}
 	
@@ -139,7 +139,7 @@ private extension NFTDetailImagesView {
 			AsyncImageCached(urlString: imageURLString, transition: .opacity) { phase in
 				switch phase {
 				case .empty:
-					LoadingView(loadingState: .fetching)
+					LoadingView(loadingState: .loading)
 				case .loaded(let image):
 					loadedImageView(image, isSelected: selection == element.value)
 						.coordinateSpace(name: imageCoordinateSpace)

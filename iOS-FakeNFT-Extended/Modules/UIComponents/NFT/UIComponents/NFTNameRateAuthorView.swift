@@ -13,7 +13,7 @@ struct NFTNameRateAuthorView: View {
 	let model: NFTResponse?
 	let layout: NFTCellLayout
     var fromAuthorString: LocalizedStringResource {
-        return "\(LocalizedStringResource.fromAuthorString) \(model?.authorName ?? placeholder)"
+		return "\(LocalizedStringResource.fromAuthorString) \(model?.authorID ?? placeholder)"
     }
 	
 	var body: some View {
@@ -25,7 +25,7 @@ struct NFTNameRateAuthorView: View {
 				.lineLimit(Constants.nftNameLineLimit)
 				.applySkeleton(model)
 			
-			RatingPreview(rating: model?.rating)
+			RatingPreview(rating: model?.rating.toUInt8OrNil)
 			
 			if case .my = layout {
 				Text(fromAuthorString)

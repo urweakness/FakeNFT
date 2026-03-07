@@ -15,13 +15,13 @@ struct PaymentMethodChooseCell: View {
 	
 	var body: some View {
 		HStack {
-			ImageView(urlString: currency.image)
+			ImageView(urlString: currency.imageURLString)
 
 			VStack(alignment: .leading) {
-				Text(currency.title)
+				Text(currency.fullName)
 					.foregroundStyle(.ypBlack)
 				
-				Text(currency.id)
+				Text(currency.shortName)
 					.foregroundStyle(.ypGreenUniversal)
 			}
 			.font(.regular13)

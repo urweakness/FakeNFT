@@ -23,7 +23,7 @@ struct LoadingView: View {
 				switch loadingState {
 				case .idle:
 					Color.clear
-				case .fetching:
+				case .loading:
 					ProgressView()
 						.scaleEffect(1.4)
 						.progressViewStyle(.circular)
@@ -54,8 +54,8 @@ struct LoadingView: View {
 	ZStack {
 		Color.ypWhite.ignoresSafeArea()
 		Button {
-			if loadingState != .fetching {
-				loadingState = .fetching
+			if loadingState != .loading {
+				loadingState = .loading
 			} else {
 				loadingState = .error
 			}
@@ -67,12 +67,12 @@ struct LoadingView: View {
 		LoadingView(
 			loadingState: loadingState,
 			onReload: {
-				loadingState = .fetching
+				loadingState = .loading
 			}
 		)
 	}
 	.onChange(of: loadingState) {
-		if loadingState == .fetching {
+		if loadingState == .loading {
 			DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
 				loadingState = .error
 			}

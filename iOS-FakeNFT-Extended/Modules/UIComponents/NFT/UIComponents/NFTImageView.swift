@@ -50,11 +50,21 @@ struct NFTImageView: View {
 // --- subviews ---
 private extension NFTImageView {
 	func favouriteImageButton() -> some View {
-		Button {
-			HapticPerfromer.shared.play(.impact(.medium))
-			likeAction()
-		} label: {
-			favouriteImage
+		GeometryReader { geo in
+			HStack {
+				Spacer()
+				Button {
+					HapticPerfromer.shared.play(.impact(.medium))
+					likeAction()
+				} label: {
+					favouriteImage
+						.padding(geo.size.width / 20)
+				}
+				.frame(
+					width: geo.size.width / 3,
+					height: geo.size.height / 3
+				)
+			}
 		}
 	}
 	
@@ -62,12 +72,10 @@ private extension NFTImageView {
 		Group {
 			if let isFavourited {
 				Image.heartFill
+					.resizable()
 					.foregroundStyle(
 						isFavourited ? .ypRedUniversal : .ypWhiteUniversal
 					)
-			} else {
-				LoadingShimmerPlaceholderView()
-					.frame(width: 24, height: 24)
 			}
 		}
 		.padding(.top, 10)

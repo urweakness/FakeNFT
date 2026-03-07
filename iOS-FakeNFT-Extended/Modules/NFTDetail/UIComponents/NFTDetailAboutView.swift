@@ -20,11 +20,11 @@ struct NFTDetailAboutView: View, @MainActor Equatable {
 				.font(.bold22)
 				.textModifiers()
 			
-			RatingPreview(rating: nft.rating)
+			RatingPreview(rating: nft.rating.toUInt8OrNil)
 			
 			Spacer()
 			
-			Text(nft.authorName)
+			Text(nft.authorID)
 				.font(.bold17)
 				.textModifiers()
 		}

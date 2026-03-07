@@ -8,15 +8,15 @@
 import SwiftUI
 
 fileprivate let imageSize: CGFloat = 32
-fileprivate let currencyPair_ETH_UDS_ratio: Float = 2957.66
+fileprivate let currencyPair_ETH_UDS_ratio: Decimal = 2957.66
 
 struct NFTDetailCurrencyCell: View {
 	let model: CurrencyContainer
-	let cost: Float
+	let cost: Decimal
 	
 	var body: some View {
 		HStack(spacing: 10) {
-			ImageView(urlString: model.currency.image)
+			ImageView(urlString: model.currency.imageURLString)
 			
 			nameAndDollarCost
 			
@@ -38,7 +38,7 @@ private extension NFTDetailCurrencyCell {
 	
 	private var nameAndDollarCost: some View {
 		VStack(alignment: .leading, spacing: 2) {
-			Text("\(model.currency.title) (\(model.currency.id))")
+			Text("\(model.currency.fullName) (\(model.currency.id))")
 				.font(.regular13)
 			
 			Text("$\(costLabel)")
@@ -58,7 +58,7 @@ private extension NFTDetailCurrencyCell {
 		getString(from: cost * currencyPair_ETH_UDS_ratio, format: "%.2f")
 	}
 	
-	private func getString(from value: Float, format: String) -> String {
+	private func getString(from value: Decimal, format: String) -> String {
 		let string = "\(value)"
 		if let double = Double(string) {
 			return String(format: "%.1f", double).replacingOccurrences(of: ".", with: ",")

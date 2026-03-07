@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct RatingPreview: View {
-	let rating: Int?
+	let rating: UInt8?
 	
 	@Environment(\.colorScheme) private var theme
 	

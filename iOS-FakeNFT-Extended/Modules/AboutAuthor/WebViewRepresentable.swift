@@ -74,7 +74,7 @@ struct WebViewRepresentable: UIViewRepresentable {
 				guard let self, let value = change.newValue else { return }
 				DispatchQueue.main.async {
 					self.onProgress(value)
-					self.loadingState = value < self.estimatedProgressTreshold ? .idle : .fetching
+					self.loadingState = value < self.estimatedProgressTreshold ? .idle : .loading
 				}
 			}
 		}
@@ -87,13 +87,13 @@ struct WebViewRepresentable: UIViewRepresentable {
 
 		@MainActor
 		func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-			loadingState = .fetching
+			loadingState = .loading
 			onProgress(0.0)
 		}
 
 		@MainActor
 		func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-			loadingState = .fetching
+			loadingState = .loading
 		}
 
 		@MainActor

@@ -18,28 +18,19 @@ final class CartViewModel {
 	private(set) var isLoaded = false
 	private(set) var filteredKeys = [String]()
 	
-	private var nftsLoadTask: Task<Void, Never>?
-	private var loadingTask: Task<Void, Never>?
+	private var updatingTask: Task<Void, Never>?
 	
 	private(set) var removalApproveAlertIsPresented = false
 	private(set) var modelForRemoval: NFTModelContainer?
 	var dataLoadingErrorIsPresented = false
 	var searchText = ""
 	
-	private let nftService: NFTServiceProtocol
-	private let cartService: CartServiceProtocol
-	let onSubmmit: () -> Void
+	private let service: CartDIContainerProtocol
 	
 	private let cartPingInterval: Duration = .seconds(5)
 	
-	init(
-		nftService: NFTServiceProtocol,
-		cartService: CartServiceProtocol,
-		onSubmit: @escaping () -> Void,
-	) {
-		self.nftService = nftService
-		self.cartService = cartService
-		self.onSubmmit = onSubmit
+	init(service: CartDIContainerProtocol) {
+		self.service = service
 	}
 }
 
@@ -67,112 +58,197 @@ extension CartViewModel {
 		clearNftsLoadTask()
 	}
 	
-	func performCartUpdateIfNeeded(with ids: [String] = []) async {
-		let newCartIDs: Set<String>
-		if ids.isEmpty {
-			newCartIDs = await cartService.getCart()
-		} else {
-			newCartIDs = Set(ids)
+	func didUpdateCart(_ notification: Notification) {
+		guard
+			let adding = notification.userInfo?[BackgroundUpdateKey.cart(.adding)] as? [String],
+			let removal = notification.userInfo?[BackgroundUpdateKey.cart(.removal)] as? [String]
+		else { return }
+		
+		updatingTask?.cancel()
+		updatingTask = Task.detached(priority: .utility) { [weak self] in
+			guard let self else { return }
+			do {
+				let stored = try await service.getCartNFTs().filter { adding.contains($0.id) }
+				try await performCartUpdateIfNeeded(
+					removal: removal,
+					adding: adding,
+					stored: stored
+				)
+			} catch {
+				onCartUpdateError(error)
+			}
 		}
-		
-		let oldIDs = Set(nfts.keys)
-		guard oldIDs != newCartIDs else { return }
-		
-		let idsToRemove = oldIDs.subtracting(Set(newCartIDs))
-		let idsToAdd = newCartIDs.subtracting(oldIDs)
-		
+	}
+	
+	func loadCart() async {
+		do {
+			let ids = Set(try await service.storage.getCartItemIDs())
+			let stored = try await service.getCartNFTs().filter { ids.contains($0.id) }
+			try await performCartUpdateIfNeeded(
+				removal: [],
+				adding: Array(ids),
+				stored: stored
+			)
+		} catch {
+			onCartUpdateError(error)
+		}
+	}
+	
+	nonisolated
+	func onCartUpdateError(_ error: Error) {
+		#warning("TODO: on error todo")
+		print("CART_ERROR --> " + error.localizedDescription)
+	}
+	
+	nonisolated
+	func performCartUpdateIfNeeded(
+		removal: [String],
+		adding: [String],
+		stored: [NFTResponse]
+	) async throws {
 		var anyChange = false
-		if !idsToRemove.isEmpty {
+		if !removal.isEmpty {
 			anyChange = true
-			idsToRemove.forEach { nfts.removeValue(forKey: $0) }
-			sortedKeys.removeAll(where: { idsToRemove.contains($0) })
-			filteredKeys.removeAll(where: { idsToRemove.contains($0) })
+			
+			await MainActor.run {
+				removal.forEach { nfts.removeValue(forKey: $0) }
+				sortedKeys.removeAll(where: { removal.contains($0) })
+				filteredKeys.removeAll(where: { removal.contains($0) })
+			}
 		}
 		
-		if !idsToAdd.isEmpty {
+		if !adding.isEmpty {
 			anyChange = true
-			nfts.reserveCapacity(nfts.count + idsToAdd.count)
-			idsToAdd.forEach {
-				nfts.updateValue(.none, forKey: $0)
-				if !sortedKeys.contains($0) {
-					sortedKeys.append($0)
-				}
-				if !filteredKeys.contains($0) {
-					filteredKeys.append($0)
+			
+			let task = Task { @MainActor in
+				nfts.reserveCapacity(nfts.count + adding.count)
+				for id in adding {
+					if let stored = stored.first(where: { $0.id == id }) {
+						let isOwned = await service.isOwned(id: stored.id)
+						let isFavorite = await service.isFavorite(id: stored.id)
+						
+						nfts.updateValue(
+							.init(
+								nft: stored,
+								isFavorite: isFavorite,
+								isInCart: true,
+								isOwned: isOwned
+							),
+							forKey: id
+						)
+					} else {
+						nfts.updateValue(.none, forKey: id)
+					}
+					if !sortedKeys.contains(id) {
+						sortedKeys.append(id)
+					}
+					if !filteredKeys.contains(id) {
+						filteredKeys.append(id)
+					}
 				}
 			}
+			
+			await task.value
 		}
 		
 		if anyChange {
-			HapticPerfromer.shared.play(.selection)
+			await HapticPerfromer.shared.play(.selection)
 		}
 		
-		loadNilNFTsIfNeeded()
-	}
-	
-	func update(with notification: Notification) {
-		guard let ids = notification.userInfo?[NFTsIDsKind.order.userDefaultsKey] as? [String] else { return }
-		
-		Task {
-			await performCartUpdateIfNeeded(with: ids)
-		}
+		await loadNilNFTsIfNeeded(stored: stored)
 	}
 
-	func loadNilNFTsIfNeeded() {
-		let unloaded = nfts.filter(\.value.isNil).map(\.key)
-		
-		guard !unloaded.isEmpty else {
-			if !sortedKeys.isEmpty && !isLoaded {
-				applySort()
-				isLoaded = true
+	nonisolated
+	func loadNilNFTsIfNeeded(stored: [NFTResponse]) async {
+		var unloaded = [String]()
+
+		await MainActor.run {
+			
+			unloaded = nfts.filter{ $0.value == nil }.map(\.key)
+			
+			guard !unloaded.isEmpty else {
+				if !sortedKeys.isEmpty && !isLoaded {
+					applySort()
+					isLoaded = true
+				}
+				return
 			}
-			return
 		}
 		
 		let chunks = unloaded.chunked(into: 6)
 		
-		loadingTask?.cancel()
-		loadingTask = Task {
-			for chunk in chunks {
-				guard !Task.isCancelled else { return }
+		for chunk in chunks {
+			guard !Task.isCancelled else { return }
+			
+			let results = await withTaskGroup(
+				of: NFTResponse?.self,
+				returning: [NFTResponse].self
+			) { group in
 				
-				let results = await withTaskGroup(
-					of: NFTResponse?.self,
-					returning: [NFTResponse].self
-				) { group in
-					
-					for id in chunk {
-						group.addTask { [weak self] in
-							guard !Task.isCancelled else { return nil }
-							return try? await self?.nftService.loadNFT(id: id)
+				for id in chunk {
+					group.addTask {
+						guard !Task.isCancelled else { return nil }
+						let task = Task { @MainActor [weak self] in
+							return try? await self?.service.getNFT(by: id)
 						}
+						return await task.value
 					}
-					
-					var collected = [NFTResponse]()
-					for await nft in group {
-						if let nft {
-							collected.append(nft)
-						}
-					}
-					
-					return collected
 				}
 				
-				for nft in results {
-					nfts.updateValue(
-						.init(
-							nft: nft,
-							isFavorite: false,
-							isInCart: true
-						),
-						forKey: nft.id
-					)
+				var collected = [NFTResponse]()
+				for await nft in group {
+					if let nft {
+						collected.append(nft)
+					}
+				}
+				
+				return collected
+			}
+			
+			var _results = [String : NFTModelContainer?]()
+			results.forEach {
+				_results.updateValue(
+					.init(
+						nft: $0,
+						isFavorite: false,
+						isInCart: true,
+						isOwned: false
+					),
+					forKey: $0.id
+				)
+			}
+			
+			let task = Task { @MainActor in
+				for res in _results {
+					if let value = res.value {
+						let isOwned = await service.isOwned(id: value.id)
+						let isFavorite = await service.isFavorite(id: value.id)
+						
+						nfts.updateValue(
+							.init(
+								nft: value.nft,
+								isFavorite: isFavorite,
+								isInCart: true,
+								isOwned: isOwned
+							),
+							forKey: res.key
+						)
+					} else {
+						nfts.updateValue(
+							nil,
+							forKey: res.key
+						)
+					}
 				}
 			}
 			
-			guard !Task.isCancelled else { return }
-			
-			let failedCount = nfts.filter(\.value.isNil).count
+			await task.value
+		}
+		
+		guard !Task.isCancelled else { return }
+		
+		await MainActor.run {
+			let failedCount = nfts.filter{ $0.value == nil }.count
 			if failedCount > 0 {
 				dataLoadingErrorIsPresented = true
 			} else {
@@ -180,33 +256,6 @@ extension CartViewModel {
 				isLoaded = true
 			}
 		}
-	}
-	
-	func startLoadNilNFTsBackgroundPolling() {
-		guard nftsLoadTask.isNil else { return }
-		
-		let task = Task(priority: .utility) {
-			defer { clearNftsLoadTask() }
-			while !Task.isCancelled {
-				do {
-					if isLoaded {
-						loadNilNFTsIfNeeded()
-					}
-					try await waitPolling()
-				} catch is CancellationError {
-					print("\nCartViewModel \(#function) cancelled")
-					break
-				} catch {
-					print("\nCartViewModel \(#function) caught unexpected error: \(error.localizedDescription)")
-				}
-			}
-		}
-		
-		nftsLoadTask = task
-	}
-	
-	func reloadCart() {
-		startLoadNilNFTsBackgroundPolling()
 	}
 }
 
@@ -260,9 +309,9 @@ private extension CartViewModel {
 		}
 	}
 	
-	func waitPolling() async throws {
-		try await Task.sleep(for: cartPingInterval)
-	}
+//	func waitPolling() async throws {
+//		try await Task.sleep(for: cartPingInterval)
+//	}
 	
 	func onError(_ error: Error) {
 		guard !(error is CancellationError) else { return }
@@ -275,33 +324,24 @@ private extension CartViewModel {
 	}
 	
 	func clearNftsLoadTask() {
-		nftsLoadTask?.cancel()
-		nftsLoadTask = nil
-		
-		loadingTask?.cancel()
-		loadingTask = nil
+		updatingTask?.cancel()
+		updatingTask = nil
 	}
 }
 
 // --- data getters ---
 extension CartViewModel {
-	private var cartCost: Float {
+	private var cartCost: Decimal {
 		nfts.compactMap(\.value?.nft.price).reduce(0, +)
 	}
 	
 	var cartCostLabel: String {
-		let isGreaterThanThousand = cartCost > 1000
-		let string = String(isGreaterThanThousand ? cartCost / 1000 : cartCost)
-		if let double = Double(string) {
-			return String(
-				format: "%0.2f",
-				double,
-			) +
-			(isGreaterThanThousand ? "K" : "") +
-			" ETH"
-		} else {
-			return "0.00 ETH"
-		}
+		cartCost
+			.formatted(
+				.currency(code: "ETH")
+				.precision(.fractionLength(2))
+			)
+			.description
 	}
 }
 
@@ -324,11 +364,11 @@ extension CartViewModel {
 	func removeNFTFromCart() {
 		guard let modelForRemoval else { return }
 		
-		filteredKeys.removeAll(where: { $0 == modelForRemoval.id })
-		sortedKeys.removeAll(where: { $0 == modelForRemoval.id })
-		nfts.removeValue(forKey: modelForRemoval.id)
-		Task(priority: .userInitiated) {
-			try await nftService.removeFromCart(nftID: modelForRemoval.id)
-		}
+//		filteredKeys.removeAll(where: { $0 == modelForRemoval.id })
+//		sortedKeys.removeAll(where: { $0 == modelForRemoval.id })
+//		nfts.removeValue(forKey: modelForRemoval.id)
+//		Task(priority: .userInitiated) {
+//			try await service.removeFromCart(nftID: modelForRemoval.id)
+//		}
 	}
 }

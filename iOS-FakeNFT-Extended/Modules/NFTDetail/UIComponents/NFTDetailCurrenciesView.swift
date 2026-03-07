@@ -13,12 +13,12 @@ struct NFTDetailCurrenciesView: View, @MainActor Equatable {
 	}
 	
 	let currencies: [CurrencyContainer]
-	let cost: Float
+	let cost: Decimal
 	
 	var body: some View {
 		LazyVStack(spacing: 32) {
 			if currencies.isEmpty {
-				LoadingView(loadingState: .fetching)
+				LoadingView(loadingState: .loading)
 					.padding(.vertical)
 					.transition(.scale.combined(with: .opacity))
 			}

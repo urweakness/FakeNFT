@@ -7,11 +7,12 @@
 
 
 enum ProfilePage {
-	case editProfile(ProfilePayload)
+	case editProfile(ProfileResponse)
     case myNFTs(Set<String>)
     case favoriteNFTs(Set<String>)
 }
 
+// --- conformances ---
 extension ProfilePage: CustomDebugStringConvertible {
 	var debugDescription: String {
 		switch self {
@@ -22,5 +23,19 @@ extension ProfilePage: CustomDebugStringConvertible {
 		case .favoriteNFTs:
 			"favoriteNFTs"
 		}
+	}
+}
+
+extension ProfilePage: Identifiable {
+	var id: String { "\(self)" }
+}
+
+extension ProfilePage: Hashable {
+	static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.hashValue == rhs.hashValue
+	}
+	
+	func hash(into hasher: inout Hasher) {
+		hasher.combine(id)
 	}
 }

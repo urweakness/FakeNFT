@@ -80,7 +80,7 @@ extension Font {
 	)
 	
 	static let sortIcon = Font.system(
-		size: 21,
+		size: 26,
 		weight: .bold,
 		design: design
 	)

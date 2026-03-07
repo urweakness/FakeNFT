@@ -23,3 +23,18 @@ enum StatisticsPage {
 		}
 	}
 }
+
+// --- conformances ---
+extension StatisticsPage: Identifiable {
+	var id: String { "\(self)" }
+}
+
+extension StatisticsPage: Hashable {
+	static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.hashValue == rhs.hashValue
+	}
+	
+	func hash(into hasher: inout Hasher) {
+		hasher.combine(id)
+	}
+}

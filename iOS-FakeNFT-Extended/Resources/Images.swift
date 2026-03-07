@@ -13,6 +13,7 @@ extension Image {
 	static let catalog = Image(systemName: "rectangle.stack.fill")
 	static let shoppingBag = Image(.shoppingBag)
 	static let statistics = Image(systemName: "flag.2.crossed.fill")
+	static let settings = Image(systemName: "gearshape.fill")
 	
 	// cart
 	static let addToCart = Image(.addToCart)

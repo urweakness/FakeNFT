@@ -8,10 +8,7 @@
 import Foundation
 
 enum Page {
-	case splash
-	case onboarding
-	case authorization(AuthorizationPage)
-	case tabView
+	case main
 	
 	case nftDetail(
 		model: NFTModelContainer,
@@ -33,10 +30,7 @@ enum Page {
 extension Page: CustomDebugStringConvertible {
 	var hasNotBackButton: Bool {
 		switch self {
-		case
-				.splash, .tabView, .onboarding,
-				.cart(.successPayment),
-				.authorization(.login):
+		case .cart(.successPayment):
 			true
 		default:
 			false
@@ -45,14 +39,8 @@ extension Page: CustomDebugStringConvertible {
 	
 	var debugDescription: String {
 		switch self {
-		case .splash:
-			"splash"
-		case .onboarding:
-			"onboarding"
-		case .authorization(let authorizationPage):
-			"authorization(\(authorizationPage))"
-		case .tabView:
-			"tabView"
+		case .main:
+			"main"
 		case .nftDetail:
 			"nftDetail"
 		case .aboutAuthor:

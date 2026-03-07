@@ -7,29 +7,61 @@
 
 import UIKit
 import Combine
-import Network
+import os
 
-@MainActor
-final class ImageLoadingWithCacheService {
+final class ImageLoadingWithCacheService: Sendable {
 	static let shared = ImageLoadingWithCacheService()
-	
-	private let cache = LRUImageCache(maxCount: Constants.imageCacheCountLimit)
+	private let serviceState: OSAllocatedUnfairLock<ServiceState>
 	private let loader: ImageLoader
-	private let monitor = NetworkMonitor.shared
-	private var cancellables = Set<AnyCancellable>()
+	private let cache: LRUImageCache
 	
 	private init() {
 		loader = ImageLoader()
+		let nonisolatedMonitor: NetworkMonitorProtocol = NetworkMonitor.shared
+		let isOnline = { nonisolatedMonitor.isOnline }
+		let cancellables = Set<AnyCancellable>()
 		
-		NotificationCenter
-			.default
-			.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
-			.sink { [weak self] _ in
-				self?.cache.removeOldest()
+		serviceState = .init(
+			initialState: ServiceState(
+				cancellables: cancellables,
+				isOnline: isOnline
+			)
+		)
+		
+		cache = .init(maxCount: Constants.imageCacheCountLimit)
+		
+		if Thread.isMainThread {
+			MainActor.assumeIsolated {
+				let scale = UIScreen.main.scale
+				serviceState.withLock {
+					$0.mainScale = scale
+				}
 			}
-			.store(in: &cancellables)
+		}
+		
+		serviceState.withLock { state in
+			NotificationCenter
+				.default
+				.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
+				.sink { [weak self] _ in
+					self?.cache.removeOldest()
+				}
+				.store(in: &state.cancellables)
+		}
 	}
-	
+}
+
+// MARK: - ImageLoadingWithCacheService Extensions
+// --- helpers ---
+private extension ImageLoadingWithCacheService {
+	struct ServiceState: @unchecked Sendable {
+		var cancellables: Set<AnyCancellable>
+		var mainScale: CGFloat = 3
+		let isOnline: () -> Bool
+	}
+}
+// --- methods ---
+extension ImageLoadingWithCacheService {
 	func getFromCache(
 		urlString: String
 	) -> UIImage? {
@@ -46,26 +78,11 @@ final class ImageLoadingWithCacheService {
 		}
 		
 		guard
-			monitor.isOnline,
+			serviceState.withLock({ $0.isOnline() }),
 			let host = URL(string: urlString)?.host(),
-			!host.contains("ipfs") && !host.contains("cloudflare")
-		else {
-			if (urlString.split(separator: "/").first?.contains("ipfs") ?? false) && needsCache {
-				let decoded = await placeholder.byPreparingForDisplay()
-				cache.set(
-					(decoded ?? placeholder).withRenderingMode(.alwaysTemplate)
-						.resizableImage(
-							withCapInsets: .zero,
-							resizingMode: .stretch
-						)
-						.withTintColor(.ypLightGrey),
-					forKey: urlString
-				)
-			}
-			
-			return nil
-		}
-		
+			!host.contains("ipfs") && !host.contains("cloudflare") // HARDCODE
+		else { return nil }
+	
 		if let image = await loader.load(from: urlString) {
 			let scale = await MainActor.run { UIScreen.main.scale }
 			let targetSize = CGSize(width: 100 * scale, height: 100 * scale)
@@ -84,3 +101,15 @@ final class ImageLoadingWithCacheService {
 		return nil
 	}
 }
+
+//extension AnyCancellable {
+//	func store<T: Sendable>(
+//		in lock: OSAllocatedUnfairLock<T>,
+//		access: @escaping @Sendable (inout T) -> Set<AnyCancellable>
+//	){
+//		lock.withLock { state in
+//			var cancellables = access(&state)
+//			self.store(in: &cancellables)
+//		}
+//	}
+//}

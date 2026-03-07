@@ -13,7 +13,7 @@ enum ImageLoaderError: Error {
 	case failedToLoad
 }
 
-actor ImageLoader {
+struct ImageLoader: Sendable {
 	private let session: URLSession
 	
 	init() {
@@ -29,8 +29,13 @@ actor ImageLoader {
 		}
 		
 		do {
+			
 			let (data, _) = try await session.data(from: url)
 			return UIImage(data: data)
+			
+		} catch is CancellationError {
+			print("CancedImage loading cancelled")
+			return nil
 		} catch {
 			return nil
 		}

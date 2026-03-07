@@ -10,6 +10,7 @@ struct NFTModelContainer: Identifiable {
 	let nft: NFTResponse
 	let isFavorite: Bool
 	let isInCart: Bool
+	let isOwned: Bool
 	var id: String { nft.id }
 }
 
@@ -18,7 +19,8 @@ extension NFTModelContainer {
 		.init(
 			nft: .mock,
 			isFavorite: .random(),
-			isInCart: .random()
+			isInCart: .random(),
+			isOwned: .random()
 		)
 	}
 	
@@ -26,7 +28,8 @@ extension NFTModelContainer {
 		.init(
 			nft: .badImageURLMock,
 			isFavorite: .random(),
-			isInCart: .random()
+			isInCart: .random(),
+			isOwned: .random()
 		)
 	}
 }
